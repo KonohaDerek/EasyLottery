@@ -16,6 +16,8 @@ Set these values through the deployment secret/configuration store:
 
 `Database__RunMigrationsOnStartup` defaults to `true`; the service applies its additive EF migration before accepting requests. The first platform administrator is provisioned from configuration. The initial invite response includes the raw invite token exactly once; only its SHA-256 hash is stored. Deliver the token to the email-bound recipient through the operator's approved channel.
 
+Design-time `dotnet ef` commands require `ConnectionStrings__CardHub` or `CARDHUB_DESIGNTIME_CONNECTION` to be set, with no hardcoded fallback.
+
 ## Authentication boundaries
 
 - Streamer Passkey sessions use audience `card-hub-streamer` and expire after 15 minutes.
