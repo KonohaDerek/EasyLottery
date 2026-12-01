@@ -100,6 +100,8 @@ test("control and formal OBS contexts share a transparent Donate lifecycle", asy
 
     await legacy.goto(`${baseURL}/legacy/obs/donate/${activity.publicId}#sessionToken=${encodeURIComponent(readToken)}`);
     await expect(legacy.locator(".donate-obs-shell")).toBeVisible();
+    await expect(legacy).toHaveURL(`${baseURL}/obs/donate/${activity.publicId}`);
+    expect(await legacy.evaluate(() => location.href)).not.toContain(readToken);
 
     await control.goto(obsUrl(baseURL, activity.publicId, controlToken, { controls: true }));
     readOnlyControl = await browser.newPage();

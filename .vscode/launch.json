@@ -2,21 +2,6 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "EasyLottery API + WASM (Hosted Debug)",
-      "type": "blazorwasm",
-      "request": "launch",
-      "hosted": true,
-      "preLaunchTask": "debug: prepare local full stack",
-      "program": "${workspaceFolder}/src/EasyLotteryAPI/bin/Debug/net10.0/EasyLotteryApi.dll",
-      "cwd": "${workspaceFolder}/src/EasyLotteryAPI",
-      "env": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "ASPNETCORE_URLS": "http://localhost:18930"
-      },
-      "url": "http://localhost:18930/",
-      "browser": "chrome"
-    },
-    {
       "name": "EasyLottery API (.NET Local Breakpoints)",
       "type": "coreclr",
       "request": "launch",
@@ -37,25 +22,9 @@
       "type": "chrome",
       "request": "launch",
       "url": "http://localhost:18930/",
-      "webRoot": "${workspaceFolder}/src/EasyLotteryWasm",
+      "webRoot": "${workspaceFolder}/src/EasyLotteryWeb",
       "preLaunchTask": "compose: up api",
       "postDebugTask": "compose: down api"
-    },
-    {
-      "name": "EasyLottery WASM (Chrome, Local API)",
-      "type": "chrome",
-      "request": "launch",
-      "url": "http://localhost:18930/",
-      "webRoot": "${workspaceFolder}/src/EasyLotteryWasm"
-    }
-  ],
-  "compounds": [
-    {
-      "name": "EasyLottery Full Stack (API + WASM)",
-      "configurations": [
-        "EasyLottery API (.NET Local Breakpoints)",
-        "EasyLottery WASM (Chrome, Local API)"
-      ]
     }
   ]
 }

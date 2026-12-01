@@ -66,27 +66,76 @@ public sealed class SpaRoutingTests
     }
 
     [TestMethod]
-    public async Task KnownVueAndLegacyDeepLinks_KeepTheirShells()
+    public async Task KnownVueDeepLinks_ServeVueAndRetiredAssetsAreAbsent()
     {
         await using var factory = CreateFactory();
         using var client = factory.CreateClient();
-        foreach (var path in new[] { "/", "/about", "/login", "/privacy-policy", "/obs/donate/x", "/obs/overtime", "/system/access", "/roulette/preview/1", "/pokebox/preview/1" })
+        foreach (var path in new[] { "/", "/vue/index.html", "/about", "/login", "/privacy-policy", "/obs/donate/x", "/obs/overtime", "/system/access", "/roulette/preview/1", "/pokebox/preview/1" })
         {
             using var response = await client.GetAsync(path);
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, path);
             StringAssert.Contains(await response.Content.ReadAsStringAsync(), "/vue/assets/");
         }
-        foreach (var path in new[] { "/legacy", "/legacy/market", "/legacy/obs/donate/x", "/pokebox/editor/1", "/roulette/editor/1" })
-        {
-            using var response = await client.GetAsync(path);
-            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, path);
-            StringAssert.Contains(await response.Content.ReadAsStringAsync(), "_framework/blazor.webassembly.js");
-        }
-        foreach (var path in new[] { "/missing-static-file.js", "/legacy/missing-static-file.js", "/vue/assets/missing.js" })
+        using var robots = await client.GetAsync("/robots.txt");
+        Assert.AreEqual(HttpStatusCode.OK, robots.StatusCode);
+        StringAssert.Contains(await robots.Content.ReadAsStringAsync(), "User-agent: *");
+        foreach (var path in new[] { "/missing-static-file.js", "/legacy/missing-static-file.js", "/vue/assets/missing.js", "/index.html", "/_framework/blazor.webassembly.js" })
         {
             using var missingFile = await client.GetAsync(path);
             Assert.AreEqual(HttpStatusCode.NotFound, missingFile.StatusCode, path);
             Assert.AreNotEqual("text/html", missingFile.Content.Headers.ContentType?.MediaType);
+        }
+    }
+
+    [TestMethod]
+    public async Task LegacyKnownRoutes_RedirectToVueWithQuery_AndUnknownRoutesReturn404()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
+        string[] paths =
+        [
+            "/", "/about", "/privacy-policy", "/login", "/shop", "/shop/items/1", "/system/card-hub",
+            "/donate-activities", "/activity-results", "/lottery-draw-records", "/donate-lottery-records",
+            "/roulette", "/roulette/preview/1", "/pokebox", "/pokebox/preview/1",
+            "/system/access", "/system/payment", "/system/youtube-login", "/system/audit", "/system/backups",
+            "/system/obs-layouts", "/system/obs-assets", "/system/sound-cues", "/system/visual-styles",
+            "/interactions/rounds", "/interactions/identity-link", "/market", "/system/platform-connections",
+            "/activity/overtime", "/obs/roulette/public-id", "/obs/pokebox/public-id", "/obs/overtime",
+            "/obs/donate/activity-key", "/obs/interaction-vote/round-id", "/obs/interaction-notice/round-id",
+            "/obs/interaction-status/round-id", "/obs/interaction-leaderboard/round-id"
+        ];
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            foreach (var path in paths)
+            {
+                const string query = "?controls=1&label=a%20b&label=c%26d";
+                using var response = await client.SendAsync(new(method, "/legacy" + path + query));
+                Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, path);
+                Assert.AreEqual(path + query, response.Headers.Location?.OriginalString, path);
+            }
+            using var root = await client.SendAsync(new(method, "/legacy"));
+            Assert.AreEqual(HttpStatusCode.Redirect, root.StatusCode);
+            Assert.AreEqual("/", root.Headers.Location?.OriginalString);
+            foreach (var path in new[] { "/legacy/unknown", "/legacy/obs/unknown", "/legacy/market/extra", "/legacy/pokebox/editor/1", "/legacy/missing.js" })
+            {
+                using var response = await client.SendAsync(new(method, path));
+                Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode, path);
+                Assert.IsNull(response.Headers.Location, path);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task EditorDeepLinks_RedirectToVueEditQuery()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
+        foreach (var page in new[] { "pokebox", "roulette" })
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            using var response = await client.SendAsync(new(method, $"/{page}/editor/12"));
+            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.AreEqual($"/{page}?edit=12", response.Headers.Location?.OriginalString);
         }
     }
 

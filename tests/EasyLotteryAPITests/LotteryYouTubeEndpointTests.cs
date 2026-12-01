@@ -35,18 +35,18 @@ public sealed class LotteryYouTubeEndpointTests
     }
 
     [TestMethod]
-    public async Task SpaFallbacks_RouteRootToVueAndPreserveBlazorLegacyPage()
+    public async Task SpaFallbacks_RouteRootToVueAndRedirectLegacyRoot()
     {
         await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
 
         using var vue = await client.GetAsync("/");
         Assert.AreEqual(HttpStatusCode.OK, vue.StatusCode);
         StringAssert.Contains(await vue.Content.ReadAsStringAsync(), "/vue/assets/");
 
         using var legacy = await client.GetAsync("/legacy");
-        Assert.AreEqual(HttpStatusCode.OK, legacy.StatusCode);
-        StringAssert.Contains(await legacy.Content.ReadAsStringAsync(), "blazor.webassembly.js");
+        Assert.AreEqual(HttpStatusCode.Redirect, legacy.StatusCode);
+        Assert.AreEqual("/", legacy.Headers.Location?.OriginalString);
     }
 
     [TestMethod]

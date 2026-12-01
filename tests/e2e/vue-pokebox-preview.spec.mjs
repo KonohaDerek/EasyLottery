@@ -155,7 +155,7 @@ test("OBS-session 404 stays on the preview relay and can be retried", async ({ p
   expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get("sessionToken")).toBe(obsToken);
 });
 
-test("legacy Blazor PokeBox preview alias still hands off to the existing OBS overlay", async ({ page, baseURL }) => {
+test("legacy PokeBox preview redirects through Vue to the OBS overlay", async ({ page, baseURL }) => {
   const adminToken = await installAdminToken(page, baseURL);
   const obsToken = "legacy-preview-token";
   await page.route("**/api/poke-templates/12", async route => {

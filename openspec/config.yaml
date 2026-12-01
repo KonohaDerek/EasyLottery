@@ -9,7 +9,7 @@ context: |
 
   技術堆疊：
   - .NET 10
-  - Blazor WebAssembly
+  - Vue 3 / TypeScript / Vite / Vuetify
   - Domain Service
   - MSTest
   - YamlDotNet
@@ -17,7 +17,7 @@ context: |
 
   專案結構：
   - `src/EasyLotteryDomain`：核心商業邏輯、模型與服務
-  - `src/EasyLotteryWasm`：Blazor WebAssembly 前端
+  - `src/EasyLotteryWeb`：Vue 3 / TypeScript / Vite / Vuetify 前端
   - `src/EasyLotteryAPI`：ASP.NET Core API Host，提供前端靜態檔與同源 API
   - `tests/EasyLotteryDomainTests`：Domain 層測試
 
@@ -28,7 +28,7 @@ context: |
   開發原則：
   - 優先維持現有中文說明與命名風格
   - 變更要對應到可驗證的測試或手動驗證步驟
-  - 若需求影響多層，優先調整 Domain，再同步更新 Wasm
+  - 若需求影響多層，優先調整 Domain，再同步更新 Vue
   - 不要任意移除既有行為，除非在 issue 或 PR 中明確說明
 
 # Per-artifact rules (optional)

@@ -20,7 +20,7 @@ router.beforeEach(async to => {
   );
   if (notFoundRedirect) return notFoundRedirect;
 
-  const requestedPath = to.path === "/pokebox" && typeof to.query.edit === "string"
+  const requestedPath = (to.path === "/pokebox" || to.path === "/roulette") && typeof to.query.edit === "string"
     ? `${to.path}?edit=${encodeURIComponent(to.query.edit)}`
     : to.path;
   const redirect = to.meta.requiresAuth ? adminRouteRedirect(requestedPath, isAdminSessionToken(getStoredToken())) : null;

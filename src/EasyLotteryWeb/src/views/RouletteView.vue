@@ -26,19 +26,24 @@ const editorTitle = computed(() => !editing.value
   : editing.value.id === 0 ? "新增轉盤模板" : `編輯轉盤模板：${editing.value.name}`);
 const probabilityTotal = computed(() => editing.value?.segments.reduce((total, segment) => total + Number(segment.probability || 0), 0) ?? 0);
 
-async function loadTemplates() {
+async function loadTemplates(openRequestedEditor = false) {
   pageState.value = "loading";
   error.value = "";
   try {
     const response = await apiRequest<RouletteTemplate[]>("/api/roulette-templates");
     templates.value = response.data;
     pageState.value = "loaded";
+    if (openRequestedEditor) await openRequestedEditorFromQuery();
     return true;
   } catch (cause) {
     pageState.value = "error";
     error.value = cause instanceof Error ? cause.message : "轉盤模板載入失敗。";
     return false;
   }
+}
+
+async function retryLoad() {
+  await loadTemplates(true);
 }
 
 async function showEditor(template: RouletteTemplate) {
@@ -197,7 +202,20 @@ function statusLabel(template: RouletteTemplate) {
   return template.publicationStatus === 0 ? "啟用" : "草稿";
 }
 
-onMounted(() => { void loadTemplates(); });
+async function openRequestedEditorFromQuery() {
+  const requestedId = new URLSearchParams(window.location.search).get("edit");
+  if (requestedId === null) return;
+  const id = Number(requestedId);
+  if (!Number.isSafeInteger(id) || id < 0) return;
+  if (id === 0) {
+    create();
+    return;
+  }
+  const template = templates.value.find(item => item.id === id);
+  if (template) edit(template);
+}
+
+onMounted(() => { void loadTemplates(true); });
 </script>
 
 <template>
@@ -209,7 +227,6 @@ onMounted(() => { void loadTemplates(); });
         <p class="lead">建立轉盤項目、機率與旋轉效果；儲存後可開啟測試 OBS。</p>
       </div>
       <div class="heading-actions">
-        <a class="legacy-link" href="/legacy/roulette">開啟舊版管理頁</a>
         <button class="secondary-button" type="button" :disabled="busyAction === 'seed'" @click="seedDefaults">載入預設模板</button>
         <button class="submit-button compact" type="button" @click="create">新增模板</button>
       </div>
@@ -223,7 +240,7 @@ onMounted(() => { void loadTemplates(); });
       <p v-if="pageState === 'loading'" class="status-text" role="status">載入模板中…</p>
       <div v-else-if="pageState === 'error'" class="load-error">
         <p>無法載入轉盤模板。請確認管理員工作階段仍有效，或稍後再試。</p>
-        <button class="secondary-button" type="button" @click="loadTemplates">重新載入</button>
+        <button class="secondary-button" type="button" @click="retryLoad">重新載入</button>
       </div>
       <p v-else-if="templates.length === 0" class="status-text">尚無模板，請新增模板或載入預設模板。</p>
       <div v-else class="table-wrap">

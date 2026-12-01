@@ -115,7 +115,6 @@ foreach (var trustedProxy in adminTokenOptions.TrustedProxyIps)
 }
 
 var app = builder.Build();
-const string cspInlineScriptHashes = "'sha256-Up8uKOnWUeLN1tr4F2xu+G5FnVKm7nZjUJBCP1QSanw=' 'sha256-WUm4fB9Y4RMY9agzHmV/MMXHbrL8xfXxHQxcvjgLqgg=' 'sha256-tLspFXPZVf2Btx2+I3LWOBB8LI+MDBOozVbeg+mYcC8=' 'sha256-ETTAEtA+fNqMEmgny2yBfWttJL0JNR8HXXAfFfWKL0E=' 'sha256-1hWiEA5sfLjogAXMlr8SSyo5i4aMCfMvKiFDknEfVfU=' 'sha256-ByI1LlblWvDYhw/BMM5qTimN+FQ/qKSxIdqAhrnGEAQ=' 'sha256-LVtt4YNWSmiS+24AP4l1/sI57D/EK/HUcrxkodair1k=' 'sha256-7dSB9L+SDCGhgxMXElF4mYId3G+wGYCZ9MCfs4Fcv78='";
 
 if (adminTokenOptions.TrustedProxyIps.Count > 0)
 {
@@ -130,7 +129,7 @@ app.Use(async (context, next) =>
         context.Response.Headers["X-Frame-Options"] = "DENY";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-        context.Response.Headers["Content-Security-Policy"] = $"default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' {cspInlineScriptHashes}; frame-ancestors 'none'";
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'";
         return Task.CompletedTask;
     });
     await next();
@@ -158,26 +157,6 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
     await Results.Problem(statusCode: statusCode, title: title, detail: detail).ExecuteAsync(context);
 }));
 
-if (app.Environment.IsDevelopment())
-{
-    // Debug builds generate hash-named WASM assets. Prevent a browser that was
-    // left open across a rebuild from mixing an old boot manifest with new files.
-    app.Use(async (context, next) =>
-    {
-        if (context.Request.Path.StartsWithSegments("/_framework"))
-        {
-            context.Response.OnStarting(() =>
-            {
-                context.Response.Headers.CacheControl = "no-store";
-                return Task.CompletedTask;
-            });
-        }
-
-        await next();
-    });
-}
-
-app.UseBlazorFrameworkFiles();
 app.UseStaticFiles();
 app.Use(async (context, next) =>
 {
@@ -248,51 +227,62 @@ app.MapHub<InteractionHub>("/hubs/interactions");
 app.Map("/api/{**path}", () => Results.Problem(statusCode: 404, title: "找不到 API 端點"));
 app.Map("/hubs/{**path}", () => Results.Problem(statusCode: 404, title: "找不到 Hub 端點"));
 
-// Keep known Vue pages and remaining Blazor deep links explicit.
-app.MapFallbackToFile("/about", "vue/index.html");
+// Register each Vue page with its compatibility redirect.
+void MapVuePage(string pattern)
+{
+    app.MapFallbackToFile(pattern, "vue/index.html");
+    var legacyPattern = "/legacy" + pattern.Replace(":guid", "");
+    app.MapMethods(legacyPattern, [HttpMethods.Get, HttpMethods.Head], (HttpContext context) =>
+        Results.Redirect(context.Request.Path.Value!["/legacy".Length..] + context.Request.QueryString));
+}
+
+MapVuePage("/about");
 app.MapFallbackToFile("/", "vue/index.html");
-app.MapFallbackToFile("/legacy", "index.html");
-app.MapFallbackToFile("/legacy/{**path:nonfile}", "index.html");
-app.MapFallbackToFile("/pokebox/editor/{id:int}", "index.html");
-app.MapFallbackToFile("/roulette/editor/{id:int}", "index.html");
-app.MapFallbackToFile("/privacy-policy", "vue/index.html");
-app.MapFallbackToFile("/login", "vue/index.html");
-app.MapFallbackToFile("/system/access", "vue/index.html");
-app.MapFallbackToFile("/system/payment", "vue/index.html");
-app.MapFallbackToFile("/system/youtube-login", "vue/index.html");
-app.MapFallbackToFile("/system/audit", "vue/index.html");
-app.MapFallbackToFile("/system/backups", "vue/index.html");
-app.MapFallbackToFile("/system/obs-layouts", "vue/index.html");
-app.MapFallbackToFile("/system/obs-assets", "vue/index.html");
-app.MapFallbackToFile("/system/sound-cues", "vue/index.html");
-app.MapFallbackToFile("/system/visual-styles", "vue/index.html");
+app.MapMethods("/legacy", [HttpMethods.Get, HttpMethods.Head], (HttpContext context) => Results.Redirect("/" + context.Request.QueryString));
+app.MapMethods("/legacy/system/card-hub", [HttpMethods.Get, HttpMethods.Head], (HttpContext context) => Results.Redirect("/system/card-hub" + context.Request.QueryString));
+app.MapMethods("/legacy/shop/{**path}", [HttpMethods.Get, HttpMethods.Head], (HttpContext context) =>
+    Results.Redirect(context.Request.Path.Value!["/legacy".Length..] + context.Request.QueryString));
+app.MapMethods("/legacy/{**path}", [HttpMethods.Get, HttpMethods.Head], () => Results.NotFound());
+app.MapMethods("/pokebox/editor/{id:int}", [HttpMethods.Get, HttpMethods.Head], (int id) => Results.Redirect($"/pokebox?edit={id}"));
+app.MapMethods("/roulette/editor/{id:int}", [HttpMethods.Get, HttpMethods.Head], (int id) => Results.Redirect($"/roulette?edit={id}"));
+MapVuePage("/privacy-policy");
+MapVuePage("/login");
+MapVuePage("/system/access");
+MapVuePage("/system/payment");
+MapVuePage("/system/youtube-login");
+MapVuePage("/system/audit");
+MapVuePage("/system/backups");
+MapVuePage("/system/obs-layouts");
+MapVuePage("/system/obs-assets");
+MapVuePage("/system/sound-cues");
+MapVuePage("/system/visual-styles");
 if (app.Configuration.GetValue<bool>("Shop:Enabled"))
 {
     app.MapFallbackToFile("/system/card-hub", "vue/index.html");
     app.MapFallbackToFile("/shop", "vue/index.html");
     app.MapFallbackToFile("/shop/{**path:nonfile}", "vue/index.html");
 }
-app.MapFallbackToFile("/activity-results", "vue/index.html");
-app.MapFallbackToFile("/lottery-draw-records", "vue/index.html");
-app.MapFallbackToFile("/donate-lottery-records", "vue/index.html");
-app.MapFallbackToFile("/donate-activities", "vue/index.html");
-app.MapFallbackToFile("/roulette", "vue/index.html");
-app.MapFallbackToFile("/roulette/preview/{id}", "vue/index.html");
-app.MapFallbackToFile("/obs/roulette/{publicId:guid}", "vue/index.html");
-app.MapFallbackToFile("/obs/pokebox/{publicId:guid}", "vue/index.html");
-app.MapFallbackToFile("/obs/overtime", "vue/index.html");
-app.MapFallbackToFile("/obs/donate/{activityRouteKey}", "vue/index.html");
-app.MapFallbackToFile("/obs/interaction-vote/{roundId:guid}", "vue/index.html");
-app.MapFallbackToFile("/obs/interaction-notice/{roundId:guid}", "vue/index.html");
-app.MapFallbackToFile("/obs/interaction-status/{roundId:guid}", "vue/index.html");
-app.MapFallbackToFile("/obs/interaction-leaderboard/{roundId:guid}", "vue/index.html");
-app.MapFallbackToFile("/pokebox", "vue/index.html");
-app.MapFallbackToFile("/pokebox/preview/{id}", "vue/index.html");
-app.MapFallbackToFile("/interactions/rounds", "vue/index.html");
-app.MapFallbackToFile("/interactions/identity-link", "vue/index.html");
-app.MapFallbackToFile("/market", "vue/index.html");
-app.MapFallbackToFile("/system/platform-connections", "vue/index.html");
-app.MapFallbackToFile("/activity/overtime", "vue/index.html");
+MapVuePage("/activity-results");
+MapVuePage("/lottery-draw-records");
+MapVuePage("/donate-lottery-records");
+MapVuePage("/donate-activities");
+MapVuePage("/roulette");
+MapVuePage("/roulette/preview/{id}");
+MapVuePage("/obs/roulette/{publicId:guid}");
+MapVuePage("/obs/pokebox/{publicId:guid}");
+MapVuePage("/obs/overtime");
+MapVuePage("/obs/donate/{activityRouteKey}");
+MapVuePage("/obs/interaction-vote/{roundId:guid}");
+MapVuePage("/obs/interaction-notice/{roundId:guid}");
+MapVuePage("/obs/interaction-status/{roundId:guid}");
+MapVuePage("/obs/interaction-leaderboard/{roundId:guid}");
+MapVuePage("/pokebox");
+MapVuePage("/pokebox/preview/{id}");
+MapVuePage("/interactions/rounds");
+MapVuePage("/interactions/identity-link");
+MapVuePage("/market");
+MapVuePage("/system/platform-connections");
+MapVuePage("/activity/overtime");
 
 app.MapGet("/api/test/session-token", (IHostEnvironment environment, IConfiguration configuration, ObsSessionTokenService tokens) =>
 {

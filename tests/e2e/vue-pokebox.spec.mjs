@@ -60,7 +60,7 @@ test("unauthenticated PokeBox route redirects without requesting templates", asy
   expect(requests).toBe(0);
 });
 
-test("admin edits PokeBox templates through the existing API and can return to Blazor", async ({ page, baseURL }) => {
+test("admin edits PokeBox templates through the existing API", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   const source = makeTemplate();
   const builtIn = makeTemplate({ id: 4, name: "內建模板", isBuiltIn: true, cells: makeTemplate().cells.map(cell => ({ ...cell, templateId: 4 })) });
@@ -171,15 +171,7 @@ test("admin edits PokeBox templates through the existing API and can return to B
   await expect(page.getByRole("row", { name: /更新後戳戳樂/ })).toHaveCount(0);
   expect(requests.find(item => item.method === "DELETE").path).toBe("/api/poke-templates/18");
 
-  await page.getByRole("link", { name: "開啟舊版管理頁" }).click();
-  await expect(page).toHaveURL(/\/legacy\/pokebox$/);
-  await expect(page.getByText("戳戳樂模板", { exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "活動管理" }).click();
-  const vueNavigation = page.waitForRequest(request => request.isNavigationRequest()
-    && request.frame() === page.mainFrame()
-    && new URL(request.url()).pathname === "/pokebox");
-  await page.getByRole("link", { name: "管理戳戳樂活動" }).click();
-  await vueNavigation;
+  await expect(page.getByRole("link", { name: "開啟舊版管理頁" })).toHaveCount(0);
   await expect(page.locator("#app[data-v-app]")).toBeVisible();
 });
 

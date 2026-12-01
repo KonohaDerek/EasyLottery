@@ -154,7 +154,7 @@ test("OBS-session 404 stays on the Roulette preview relay and can be retried", a
   expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get("sessionToken")).toBe(obsToken);
 });
 
-test("legacy Blazor Roulette preview alias still hands off to the existing OBS overlay", async ({ page, baseURL }) => {
+test("legacy Roulette preview redirects through Vue to the OBS overlay", async ({ page, baseURL }) => {
   const adminToken = await installAdminToken(page, baseURL);
   const obsToken = "legacy-preview-token";
   await page.route("**/api/roulette-templates/12", async route => {

@@ -45,13 +45,13 @@ test("unauthenticated Roulette route redirects without requesting templates", as
   page.on("request", request => {
     if (new URL(request.url()).pathname === "/api/roulette-templates") requests++;
   });
-  await page.goto(`${baseURL}/roulette`, { waitUntil: "networkidle" });
+  await page.goto(`${baseURL}/roulette?edit=7`, { waitUntil: "networkidle" });
   expect(new URL(page.url()).pathname).toBe("/login");
-  expect(new URL(page.url()).searchParams.get("redirect")).toBe("/roulette");
+  expect(new URL(page.url()).searchParams.get("redirect")).toBe("/roulette?edit=7");
   expect(requests).toBe(0);
 });
 
-test("admin manages Roulette templates through the existing API and can return to Blazor", async ({ page, baseURL }) => {
+test("admin manages Roulette templates through the existing API", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   const source = makeTemplate();
   const builtIn = makeTemplate({ id: 9, name: "內建模板", isBuiltIn: true });
@@ -143,19 +143,11 @@ test("admin manages Roulette templates through the existing API and can return t
   await expect(page.getByRole("row", { name: /更新後轉盤/ })).toHaveCount(0);
   expect(requests.find(item => item.method === "DELETE").path).toBe("/api/roulette-templates/8");
 
-  await page.getByRole("link", { name: "開啟舊版管理頁" }).click();
-  await expect(page).toHaveURL(/\/legacy\/roulette$/);
-  await expect(page.getByText("轉盤模板", { exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "活動管理" }).click();
-  const vueNavigation = page.waitForRequest(request => request.isNavigationRequest()
-    && request.frame() === page.mainFrame()
-    && new URL(request.url()).pathname === "/roulette");
-  await page.getByRole("link", { name: "管理轉盤活動" }).click();
-  await vueNavigation;
+  await expect(page.getByRole("link", { name: "開啟舊版管理頁" })).toHaveCount(0);
   await expect(page.locator("#app[data-v-app]")).toBeVisible();
 });
 
-test("template load failure can be retried and test OBS token stays in fragment", async ({ page, baseURL }) => {
+test("Roulette edit links survive retry, and test OBS token stays in fragment", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   let attempts = 0;
   await page.route("**/api/roulette-templates", async route => {
@@ -174,11 +166,13 @@ test("template load failure can be retried and test OBS token stays in fragment"
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ token: "mock-obs-token" }) });
   });
 
-  await page.goto(`${baseURL}/roulette`, { waitUntil: "networkidle" });
+  await page.goto(`${baseURL}/roulette?edit=7`, { waitUntil: "networkidle" });
   await expect(page.getByRole("alert")).toContainText("temporary failure");
   await page.getByRole("button", { name: "重新載入" }).click();
-  await expect(page.getByRole("row", { name: /週末轉盤/ })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "編輯轉盤模板：週末轉盤" })).toBeVisible();
+  await expect(page.getByLabel("模板名稱")).toHaveValue("週末轉盤");
   expect(attempts).toBe(2);
+  await page.getByRole("button", { name: "取消" }).click();
 
   const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: "開啟測試 OBS" }).click();
@@ -188,6 +182,14 @@ test("template load failure can be retried and test OBS token stays in fragment"
   expect(new URL(popup.url()).searchParams.has("sessionToken")).toBe(false);
   expect(obsTokenRequests).toBe(1);
   await popup.close();
+
+  await page.goto(`${baseURL}/roulette?edit=0`, { waitUntil: "networkidle" });
+  await expect(page.getByRole("dialog", { name: "新增轉盤模板" })).toBeVisible();
+  await page.getByRole("button", { name: "取消" }).click();
+
+  await page.goto(`${baseURL}/roulette/editor/7`, { waitUntil: "networkidle" });
+  await expect(page).toHaveURL(`${baseURL}/roulette?edit=7`);
+  await expect(page.getByRole("dialog", { name: "編輯轉盤模板：週末轉盤" })).toBeVisible();
 });
 
 test("seed, import, export, and duplicate retain their existing endpoints", async ({ page, baseURL }) => {

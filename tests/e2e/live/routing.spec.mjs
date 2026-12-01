@@ -34,8 +34,7 @@ test("plain HTTP redirects to HTTPS", async ({ request, baseURL }) => {
   expect(response.headers().location).toMatch(/^https:/);
 });
 
-test("unknown page returns 404 instead of the legacy Blazor shell", async ({ request }) => {
-  test.fail(true, "https://github.com/KonohaDerek/EasyLottery/issues/318");
+test("unknown page returns 404", async ({ request }) => {
   const response = await request.get("/this-route-does-not-exist");
   expect(response.status()).toBe(404);
 });
@@ -51,4 +50,19 @@ test("navigating to /settings in a browser does not show a bare 401", async ({ p
   test.fail(true, "https://github.com/KonohaDerek/EasyLottery/issues/318");
   const response = await page.goto("/settings");
   expect(response?.status()).not.toBe(401);
+});
+
+for (const [path, location] of [["/legacy", "/"], ["/legacy/market?from=bookmark", "/market?from=bookmark"], ["/pokebox/editor/12", "/pokebox?edit=12"], ["/roulette/editor/12", "/roulette?edit=12"]]) {
+  test(`${path} redirects to Vue`, async ({ request }) => {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status()).toBe(302);
+    expect(response.headers().location).toBe(location);
+  });
+}
+
+test("retired assets and unknown legacy pages return 404", async ({ request }) => {
+  for (const path of ["/legacy/unknown", "/_framework/blazor.webassembly.js", "/index.html"]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(404);
+  }
 });

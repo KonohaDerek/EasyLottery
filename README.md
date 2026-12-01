@@ -1,6 +1,6 @@
 # EasyLottery
 
-EasyLottery 是一套以 **Blazor WebAssembly + Domain Service** 組成的直播活動抽獎工具，主要用來支援 YouTube 直播互動、戳戳樂、轉盤抽獎、活動結果記錄與系統設定。
+EasyLottery 是一套以 **Vue 3 + ASP.NET Core + Domain Service** 組成的直播活動抽獎工具，主要用來支援 YouTube 直播互動、戳戳樂、轉盤抽獎、活動結果記錄與系統設定。
 
 ## 系統目標
 
@@ -82,7 +82,7 @@ OBS 資產頁面（`/system/obs-assets`）可上傳圖片、音效與 Live2D 模
 專案分成兩個主要層級：
 
 - `EasyLotteryDomain`：核心商業邏輯、資料模型與服務
-- `EasyLotteryWasm`：Blazor WebAssembly 前端，提供操作介面
+- `EasyLotteryWeb`：Vue 3 前端，提供操作介面
 
 另外有一個 Web Host 與測試專案：
 
@@ -109,8 +109,7 @@ OBS 資產頁面（`/system/obs-assets`）可上傳圖片、音效與 Live2D 模
 ## 技術堆疊
 
 - .NET 10
-- Blazor WebAssembly
-- Blazorise
+- Vue 3、TypeScript、Vite、Vuetify
 - Serilog
 - YamlDotNet
 - Google.Apis.YouTube.v3
@@ -130,7 +129,7 @@ OBS 動畫階段、結果停留時間、透明背景與低動態／低效能選�
 
 - .NET SDK 10.0
 - Node.js 22 與 npm（Vue 前端開發）
-- 支援 Blazor WebAssembly 的瀏覽器
+- 支援現代 JavaScript 與 WebAuthn 的瀏覽器
 
 ### 執行 Web Host
 
