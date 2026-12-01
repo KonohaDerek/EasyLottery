@@ -42,6 +42,7 @@ describe("admin route guard", () => {
     expect(adminRouteRedirect("/interactions/rounds", false)).toBe("/login?redirect=%2Finteractions%2Frounds");
     expect(adminRouteRedirect("/interactions/identity-link", false)).toBe("/login?redirect=%2Finteractions%2Fidentity-link");
     expect(adminRouteRedirect("/roulette", false)).toBe("/login?redirect=%2Froulette");
+    expect(adminRouteRedirect("/roulette?edit=7", false)).toBe("/login?redirect=%2Froulette%3Fedit%3D7");
     expect(adminRouteRedirect("/pokebox?edit=7", false)).toBe("/login?redirect=%2Fpokebox%3Fedit%3D7");
     expect(adminRouteRedirect("/pokebox/preview/7", false)).toBe("/login?redirect=%2Fpokebox%2Fpreview%2F7");
     expect(adminRouteRedirect("/market", false)).toBe("/login?redirect=%2Fmarket");

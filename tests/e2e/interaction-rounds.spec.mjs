@@ -112,7 +112,8 @@ test("Vue interaction management routes preserve admin REST behavior and show em
   await page.unroute("**/api/interactions/rounds**");
   await page.goto(`${baseURL}/legacy/interactions/rounds`, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "直播互動回合", exact: true })).toBeVisible();
-  expect(frameworkRequests.some(url => new URL(url).pathname.startsWith("/_framework/"))).toBe(true);
+  await expect(page).toHaveURL(`${baseURL}/interactions/rounds`);
+  expect(frameworkRequests).toEqual([]);
 });
 
 test("interaction admin routes are gated and OBS routes load Vue with scoped realtime states", async ({ browser, request, baseURL }) => {

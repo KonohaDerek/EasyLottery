@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using EasyLotteryApi.Security;
 using Microsoft.AspNetCore.Hosting;
@@ -32,7 +30,7 @@ public sealed class SecurityHeadersTests
     }
 
     [TestMethod]
-    public async Task ContentSecurityPolicy_ProtectsVueAndBlazorShells()
+    public async Task ContentSecurityPolicy_ProtectsVueShell()
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Security:ForceHttps"] = "false" })));
@@ -46,19 +44,7 @@ public sealed class SecurityHeadersTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         StringAssert.Contains(vueHtml, "/vue/assets/");
         Assert.AreEqual(0, vueInlineScripts.Count, "The Vue shell should not require inline scripts.");
-        Assert.IsFalse(scriptPolicy.Contains("'unsafe-inline'", StringComparison.Ordinal));
-
-        using var legacy = await client.GetAsync("/legacy");
-        var legacyHtml = await legacy.Content.ReadAsStringAsync();
-        var inlineScripts = Regex.Matches(legacyHtml, @"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        Assert.AreEqual(HttpStatusCode.OK, legacy.StatusCode);
-        StringAssert.Contains(legacyHtml, "blazor.webassembly.js");
-        Assert.IsTrue(inlineScripts.Count > 0, "The legacy app shell must contain its existing CSP-hashed scripts.");
-        foreach (Match script in inlineScripts)
-        {
-            var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script.Groups[1].Value)));
-            Assert.IsTrue(scriptPolicy.Contains($"'sha256-{hash}'", StringComparison.Ordinal), "An inline app-shell script is missing from the CSP hash allowlist.");
-        }
+        Assert.AreEqual("script-src 'self'", scriptPolicy.Trim());
     }
 
     [TestMethod]

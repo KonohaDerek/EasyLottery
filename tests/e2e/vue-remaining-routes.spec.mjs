@@ -361,7 +361,7 @@ test("overtime settings show a safe error on stale ETag and do not claim the dra
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 
-test("legacy Blazor routes remain reachable after Vue takes ownership of the original paths", async ({ page, baseURL }) => {
+test("legacy links redirect to their Vue pages", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   await page.addInitScript(value => sessionStorage.setItem("easy-lottery.session-token", value), token);
   await page.route("**/api/poke-templates", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
@@ -377,6 +377,7 @@ test("legacy Blazor routes remain reachable after Vue takes ownership of the ori
   ]) {
     await page.goto(`${baseURL}${path}`, { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
-    await expect(page.locator("#app[data-v-app]")).toHaveCount(0);
+    await expect(page).toHaveURL(`${baseURL}${path.replace("/legacy", "")}`);
+    await expect(page.locator("#app[data-v-app]")).toBeVisible();
   }
 });

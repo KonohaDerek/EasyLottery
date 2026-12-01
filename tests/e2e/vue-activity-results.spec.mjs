@@ -85,20 +85,15 @@ test("activity results show retry instead of treating API failure as an empty ar
   expect(attempts).toBe(2);
 });
 
-test("Blazor results navigation performs a full-page handoff to the Vue route", async ({ page, baseURL }) => {
+test("legacy results links redirect to the Vue route", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   await page.route("**/api/activity-results", async route => {
     expect(route.request().headers()["x-easylottery-session-token"]).toBe(token);
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(sampleResults) });
   });
 
-  await page.goto(`${baseURL}/legacy`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "結果與紀錄" }).click();
-  const navigation = page.waitForRequest(request => request.isNavigationRequest()
-    && request.frame() === page.mainFrame()
-    && new URL(request.url()).pathname === "/activity-results");
-  await page.getByRole("link", { name: "檢視抽獎結果與紀錄" }).click();
-  await navigation;
+  await page.goto(`${baseURL}/legacy/activity-results`, { waitUntil: "networkidle" });
+  await expect(page).toHaveURL(`${baseURL}/activity-results`);
   await expect(page.locator("#app[data-v-app]")).toBeVisible();
   await expect(page.getByRole("heading", { name: "活動結果", exact: true })).toBeVisible();
 });

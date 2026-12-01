@@ -61,11 +61,12 @@ test("unauthenticated root redirects to Passkey login without loading admin APIs
   expect(apiRequests).toEqual([]);
 });
 
-test("the legacy Blazor lottery page remains reachable for rollback", async ({ page, baseURL }) => {
+test("the legacy root redirects to the Vue lottery workspace", async ({ page, baseURL }) => {
   await installAdminToken(page, baseURL);
   await page.goto(`${baseURL}/legacy`, { waitUntil: "networkidle" });
-  await expect(page.getByText("匯入YT會員名單")).toBeVisible();
-  await expect(page.locator("#app[data-v-app]")).toHaveCount(0);
+  await expect(page).toHaveURL(`${baseURL}/`);
+  await expect(page.getByRole("heading", { name: "抽獎工作區", exact: true })).toBeVisible();
+  await expect(page.locator("#app[data-v-app]")).toBeVisible();
 });
 
 test("admin can draw in Vue and capture mocked YouTube chat without contacting YouTube directly", async ({ page, baseURL }) => {

@@ -13,7 +13,7 @@
 
 Donate 的新事件會依序排隊處理，不會因為上一個動畫尚未結束而遺失。管理頁目前統一提供「開啟測試 OBS」入口，會產生帶 `controls=1` 與 control token 的 URL。實況主可先在該頁測試動畫與直接點擊操作，再用 OBS 瀏覽器來源擷取需要的區域；不再另外維護功能重疊且容易失效的正式 URL 入口。
 
-Donate 的動畫場景位於 `EasyLotteryWasm/Components/ObsAnimations`，主頁只負責生命週期與資料，不直接包含一番賞、扭蛋、滾筒、塞錢箱或刮刮樂 markup。新增場景時應新增獨立 component，再由 `DonateAnimationScene` 註冊，並保留 `--draw-duration` 與 reduced-motion fallback。
+Donate 的動畫場景由 `src/EasyLotteryWeb/src/views/DonateObsView.vue` 呈現，生命週期位於 `src/EasyLotteryWeb/src/donate-obs/lifecycle.ts`。新增場景時應保留動畫時間設定與 reduced-motion fallback。
 
 Donate 活動可在設定中啟用 WebM 動畫並從「OBS 資產庫」選擇 `video/webm`。影片只承載視覺特效，不應把贊助者或獎品文字烘進影片；結果資料仍由 HTML 疊加。非循環影片播放完畢會立即進入結果階段，循環影片則依活動動畫秒數結束。若影片無法載入，系統會繼續使用原本的 CSS 場景。
 

@@ -145,24 +145,19 @@ test("probability over 100 percent blocks save and API errors can be retried", a
   await expect(page.getByRole("button", { name: "儲存", exact: true })).toBeDisabled();
 });
 
-test("Blazor navigation performs a full-page handoff to Vue Donate activities", async ({ page, baseURL }) => {
+test("legacy Donate activities links redirect to Vue", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   await page.route("**/api/donate-activities", async route => {
     expect(route.request().headers()["x-easylottery-session-token"]).toBe(token);
     await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
   });
-  await page.goto(`${baseURL}/legacy`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "活動管理" }).click();
-  const navigation = page.waitForRequest(request => request.isNavigationRequest()
-    && request.frame() === page.mainFrame()
-    && new URL(request.url()).pathname === "/donate-activities");
-  await page.getByRole("link", { name: "建立與管理 Donate 抽獎活動" }).click();
-  await navigation;
+  await page.goto(`${baseURL}/legacy/donate-activities`, { waitUntil: "networkidle" });
+  await expect(page).toHaveURL(`${baseURL}/donate-activities`);
   await expect(page.locator("#app[data-v-app]")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Donate 活動", exact: true })).toBeVisible();
 });
 
-test("test OBS token stays in the fragment and the legacy Blazor page remains reachable", async ({ page, baseURL }) => {
+test("test OBS token is excluded from the query string", async ({ page, baseURL }) => {
   const token = await installAdminToken(page, baseURL);
   await page.route("**/api/donate-activities", async route => {
     expect(route.request().headers()["x-easylottery-session-token"]).toBe(token);
@@ -184,8 +179,6 @@ test("test OBS token stays in the fragment and the legacy Blazor page remains re
   expect(new URL(popup.url()).search).toBe("?controls=1");
   expect(new URL(popup.url()).searchParams.has("sessionToken")).toBe(false);
 
-  await page.getByRole("link", { name: "開啟舊版管理頁" }).click();
-  await expect(page).toHaveURL(/\/legacy\/donate-activities$/);
-  await expect(page.getByRole("article").getByText("Donate 抽獎活動", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "開啟舊版管理頁" })).toHaveCount(0);
   await popup.close();
 });

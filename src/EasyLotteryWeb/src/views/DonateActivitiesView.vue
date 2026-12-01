@@ -178,7 +178,6 @@ onBeforeUnmount(() => { if (scheduleTimer !== undefined) window.clearInterval(sc
         <p class="lead">贊助金額每達到最低門檻即可獲得一次抽獎機會。獎項用盡後不會重複抽出。</p>
       </div>
       <div class="heading-actions">
-        <a class="legacy-link" href="/legacy/donate-activities">開啟舊版管理頁</a>
         <button class="submit-button compact" type="button" @click="create">新增活動</button>
       </div>
     </header>
@@ -306,7 +305,6 @@ onBeforeUnmount(() => { if (scheduleTimer !== undefined) window.clearInterval(sc
 .donate-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
 .donate-heading .lead { max-width: 46rem; }
 .heading-actions, .row-actions, .editor-footer { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
-.legacy-link { color: #1d4ed8; font-size: .9rem; }
 .activity-card { padding: 1.1rem 1.25rem; border-radius: .65rem; background: #fff; }
 .activity-card h2 { margin: 0 0 .8rem; color: #1e293b; font-size: 1.2rem; }
 .activity-row td { vertical-align: middle; }

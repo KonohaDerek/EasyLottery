@@ -28,30 +28,18 @@ test("an OBS token cannot restore an admin route", async ({ page, baseURL }) => 
   expect(settingsRequests).toBe(0);
 });
 
-test("Blazor navigation hands migrated routes to Vue", async ({ page, baseURL }) => {
+test("legacy settings links redirect to Vue", async ({ page, baseURL }) => {
   const response = await page.request.get(`${baseURL}/api/test/session-token`);
   expect(response.ok()).toBe(true);
   const session = await response.json();
   await page.addInitScript(token => sessionStorage.setItem("easy-lottery.session-token", token), session.token);
 
-  await page.goto(`${baseURL}/legacy`, { waitUntil: "networkidle" });
-  const aboutNavigation = page.waitForRequest(request => request.isNavigationRequest()
-    && request.frame() === page.mainFrame()
-    && new URL(request.url()).pathname === "/about");
-  await page.getByRole("link", { name: "關於 EasyLottery" }).click();
-  await aboutNavigation;
-  await expect(page.getByRole("heading", { name: "關於 EasyLottery" })).toBeVisible();
-  await expect(page.locator("#app[data-v-app]")).toBeVisible();
-
-  await page.goto(`${baseURL}/legacy`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /串接與支付/ }).click();
-  const paymentNavigation = page.waitForRequest(request => request.isNavigationRequest()
-    && request.frame() === page.mainFrame()
-    && new URL(request.url()).pathname === "/system/payment");
-  await page.getByRole("link", { name: "支付與 Donate 串接" }).click();
-  await paymentNavigation;
-  await expect(page.getByRole("heading", { name: "支付配置" })).toBeVisible();
-  await expect(page.locator("#app[data-v-app]")).toBeVisible();
+  for (const [path, heading] of [["/about", "關於 EasyLottery"], ["/system/payment", "支付配置"]]) {
+    await page.goto(`${baseURL}/legacy${path}`, { waitUntil: "networkidle" });
+    await expect(page).toHaveURL(`${baseURL}${path}`);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(page.locator("#app[data-v-app]")).toBeVisible();
+  }
 });
 
 test("authenticated admin can load and save a Vue settings resource", async ({ page, baseURL }) => {

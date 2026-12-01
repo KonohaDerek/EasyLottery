@@ -247,7 +247,6 @@ onMounted(() => { void loadTemplates(true); });
         <p class="lead">建立格子與揭露效果，儲存後可開啟測試 OBS。</p>
       </div>
       <div class="heading-actions">
-        <a class="legacy-link" href="/legacy/pokebox">開啟舊版管理頁</a>
         <button class="secondary-button" type="button" :disabled="busyAction !== ''" @click="seedDefaults">載入預設模板</button>
         <button class="submit-button compact" type="button" @click="create">新增模板</button>
       </div>

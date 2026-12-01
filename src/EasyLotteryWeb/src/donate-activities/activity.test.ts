@@ -11,7 +11,7 @@ import {
 } from "./activity";
 
 describe("Donate activity editor model", () => {
-  it("creates defaults compatible with the existing Blazor editor", () => {
+  it("creates compatible activity defaults", () => {
     const activity = createDonateActivity(new Date("2026-10-10T00:00:00.000Z"));
     expect(activity).toMatchObject({
       id: 0,

@@ -7,7 +7,7 @@ import {
 } from "./template";
 
 describe("Roulette template editor model", () => {
-  it("creates the Blazor editor defaults and eight ordered segments", () => {
+  it("creates the template defaults and eight ordered segments", () => {
     const template = createRouletteTemplate();
     expect(template).toMatchObject({ id: 0, segmentCount: 8, spinDurationSec: 5, resultDisplayDurationSeconds: 12, easingFunction: "ease-out-cubic", publicationStatus: 1 });
     expect(template.segments).toHaveLength(8);

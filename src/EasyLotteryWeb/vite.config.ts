@@ -13,7 +13,7 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     emptyOutDir: true,
-    outDir: "../EasyLotteryWasm/wwwroot/vue"
+    outDir: "../EasyLotteryAPI/wwwroot/vue"
   },
   test: {
     environment: "node",

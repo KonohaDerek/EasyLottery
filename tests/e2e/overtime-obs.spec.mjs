@@ -91,9 +91,9 @@ test("加班台 OBS shares controls, feed notifications, and transparent renderi
     const control = await controlContext.newPage();
 
     try {
-      const legacyResponse = await request.get("/legacy/obs/overtime");
-      expect(legacyResponse.ok()).toBeTruthy();
-      expect(await legacyResponse.text()).toContain("_framework/blazor.webassembly.js");
+      const legacyResponse = await request.get("/legacy/obs/overtime?controls=1", { maxRedirects: 0 });
+      expect(legacyResponse.status()).toBe(302);
+      expect(legacyResponse.headers().location).toBe("/obs/overtime?controls=1");
 
       await formal.goto(obsUrl(baseURL, readToken));
       await expect(formal).toHaveURL(`${baseURL}/obs/overtime`);

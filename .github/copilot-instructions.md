@@ -2,10 +2,10 @@
 
 ## Project overview
 
-- EasyLottery is a .NET 8 solution with three main projects:
+- EasyLottery is a .NET 10 solution with a Vue frontend:
   - `src/EasyLotteryAPI` for ASP.NET Core APIs
   - `src/EasyLotteryDomain` for core business logic
-  - `src/EasyLotteryWasm` for Blazor WebAssembly UI
+  - `src/EasyLotteryWeb` for Vue 3 / TypeScript UI
 - Test projects live under `tests/` and use MSTest.
 
 ## Working conventions
@@ -21,11 +21,11 @@
 ## Build and test
 
 - Use `dotnet test EasyLottery.generated.sln` for the main verification pass.
-- Use the API and WASM `dotnet run` commands from the README when manual verification is needed.
+- Use the API `dotnet run` and Vue `npm run dev` commands from the README when manual verification is needed.
 - If a change touches only one area, run the smallest relevant test project first.
 
 ## Repo structure notes
 
 - Do not assume there is a front-end-only or API-only deployment; this repo includes both.
-- When adding settings or shared behavior, check all three layers: API, Domain, and Wasm.
+- When adding settings or shared behavior, check the API, Domain, and Vue frontend.
 - Treat `openspec/` as the repo's planning and artifact context for issue-first work.
