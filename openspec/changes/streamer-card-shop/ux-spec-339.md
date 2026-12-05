@@ -1,14 +1,15 @@
 # UX spec #339: card catalog, images, AI, publish to Hub (streamer admin)
 
 Sources: design.md D3, D6, D10, D11; specs/card-catalog; copy-deck.md; research-ux.md. Based on wave2-base `f30ca9f`.
-Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法務確認].
+Revised 2026-12-05 for the owner-approved native card format (design D6): 2:3 portrait, original GIF bytes kept, static PNG/JPEG/WebP still supported, batch manifest import, rarity finishes. Where this conflicts with the earlier 3:4 crop and the static-only 10 MB rule, this version wins.
+Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法務確認]. **[XDEP]** = depends on the 10-cards-per-pack decision owned by #340/#341/#342/#343/#362; it is not decided here.
 
 ## 0. Conventions (reuse what exists, no new design system)
 
 - Shell: `AdminLayout.vue`. Page = `section.settings-page` > `header.page-heading` (`p.eyebrow` + `h1` + `p.lead`) > `v-card.settings-card` blocks with a `v-card-title` and `v-card-text.form-grid`. Copy `CardHubLinkView.vue`.
 - Fields: `label.field-label` + `input.settings-input` + `p.field-hint`. Status: `v-chip variant="tonal" size="small"`. Errors: `v-alert type="error" variant="tonal" role="alert"`. Loading: `p.status-text role="status"` or `v-progress-circular`. Load failure: `.login-error` + 「重新載入」. Confirm: `v-dialog`. Primary `v-btn color="primary"`, secondary `variant="outlined"`.
 - Secrets follow the Hub link pattern: `type="password"`, `autocomplete="new-password"`, blank means "keep the server value", and the value is never echoed back.
-- Strings go into `src/shop/copy.ts` under the new key namespaces below. All of these strings are new: the copy deck has no catalog keys yet.
+- Strings go into `src/shop/copy.ts` under the new key namespaces below. Media and import strings are in copy-deck §8. The other catalog strings below are new.
 - Navigation: extend the `getAdminNavigationGroups(shopEnabled)` group 「卡牌商店」. It stays hidden while `Shop:Enabled=false`. Order:
   `Card Hub 連結 /system/card-hub` (exists) → `稀有度 /card-shop/rarities` → `卡組與卡牌 /card-shop/sets` → `AI 生圖設定 /card-shop/ai-settings` → `發布到 Hub /card-shop/publish`. Detail routes (`/card-shop/sets/:id`, `/card-shop/cards/:id`) highlight their parent through the existing prefix matching.
 - Global banner on every catalog page: if the Hub status is not `linked`, show `v-alert type="warning"` with `hub.link.status.*` desc and a link to `/system/card-hub`. Editing stays allowed; only publishing is blocked.
@@ -17,13 +18,14 @@ Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法�
 
 **Purpose.** Define the rarity tiers that cards and pack odds use.
 **Layout.** Heading (`catalog.rarity.title` 稀有度, lead `catalog.rarity.lead` 「稀有度決定卡牌外框顏色與卡包機率分組。已發布卡牌使用中的稀有度不能刪除。」) → one card holding an ordered list (one row per tier) → 「新增稀有度」 → save bar.
-**Seed.** The first visit with no rows seeds N 灰 #9E9E9E, R 藍 #2196F3, SR 紫 #9C27B0, SSR 金 #FFB300, UR 彩/紅 #E53935. The streamer can edit all of them.
+**Seed.** The first visit with no rows seeds 普 `COMMON` #9E9E9E finish `none`, 閃 `HOLO` #26C6DA finish `holo`, 金 `GOLD` #FFB300 finish `gold_holo`, 鑽 `DIAMOND` #7E57C2 finish `diamond` (D6). The streamer can edit all of them, and can add up to 10 tiers.
 
 | Field | Label key / zh-TW | Validation |
 |---|---|---|
 | code | `catalog.rarity.code` 代碼 | 1–8 chars `[A-Z0-9]`, unique (case-insensitive). Read-only once a published card uses it. |
 | name | `catalog.rarity.name` 顯示名稱 | 1–20 chars, unique |
 | color | `catalog.rarity.color` 顏色 | hex `#RRGGBB` via `input type="color"` + text. Show a contrast warning (not a block) when the contrast vs white is under 3:1. |
+| finish | `catalog.rarity.finish` 卡面效果 | Select: 無反光（普）/ 雷射反光（閃）/ 燙金＋雷射（金）/ 碎鑽強閃（鑽）. Applied as an overlay on static card faces only. A GIF card face already contains its effect. |
 | sort | `catalog.rarity.sort` 排序 | Up/down buttons (keyboard accessible), no drag-only. Low to high rarity. Controls odds-table order everywhere. |
 
 - Limits: 1–10 tiers. Delete is disabled with tooltip `catalog.rarity.inUse` 「已有卡牌使用此稀有度，無法刪除。」 when any card (draft or published) references the tier.
@@ -32,7 +34,8 @@ Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法�
 - Actions: primary 「儲存」. Secondary 「新增稀有度」, 「還原預設」 (only when no tier is in use).
 
 **Acceptance.**
-- [ ] The first visit with an empty table shows the 5 default tiers in N<R<SR<SSR<UR order.
+- [ ] The first visit with an empty table shows the 4 default tiers in 普<閃<金<鑽 order with finishes none / holo / gold_holo / diamond.
+- [ ] A custom fifth tier can be added with any finish, and a static card in that tier shows that finish.
 - [ ] Saving two tiers with the same code or name fails with an inline error on the duplicate row.
 - [ ] The delete control is disabled for a tier referenced by any card. The API also rejects such a delete.
 - [ ] Reordering changes the order in the card editor's rarity select and in the pack odds table (#340).
@@ -53,9 +56,9 @@ Set fields:
 | description | `catalog.set.description` 說明 | 0–200 chars |
 | tradable | `catalog.set.tradable` 允許觀眾交換 | Checkbox, default on (D9). Hint: 交換功能於 App 上線後生效。 |
 
-**Set detail layout.** Set fields card → card grid (3:4 thumbnails, rarity-colored border, serial, name, draft/published chip) with filters 稀有度 / 狀態 → 「新增卡牌」.
+**Set detail layout.** Set fields card → card grid (2:3 static thumbnails, never animated in the grid, rarity-colored border, serial, name, draft/published chip, a 「動態」 chip for GIF cards) with filters 稀有度 / 狀態 → 「新增卡牌」 and secondary 「從 manifest 匯入」 (A3b).
 
-Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and stacked on mobile. Left: fields. Right: live card preview (3:4, rarity frame color, name, serial).
+Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and stacked on mobile. Left: fields. Right: live card preview (2:3, rarity border color, name, serial). A GIF plays its original animation in the preview, or shows its poster with a play button under reduced motion. A static image shows its finish overlay.
 
 | Field | zh-TW | Validation |
 |---|---|---|
@@ -75,17 +78,43 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 - [ ] A published card shows 「停止發行」 and no 「刪除」.
 - [ ] The preview frame color updates live when the rarity changes.
 
-## A3. Image upload + 3:4 crop (card editor, 「上傳」 tab)
+## A3. Image upload (card editor, 「上傳」 tab)
 
-- Picker: `input type="file" accept="image/png,image/jpeg,image/webp"`, max 10 MB (reuses OBS asset storage, D6). Errors: `catalog.image.tooLarge` 「圖片超過 10 MB，請壓縮後再上傳。」, `catalog.image.badType` 「只支援 PNG、JPEG、WebP。」
-- Crop dialog (`v-dialog`): fixed 3:4 frame, drag to pan, zoom slider, keyboard arrows to pan. A 「預覽」 toggle shows the frame with the rarity border. If the source is under 600×800 px, warn `catalog.image.lowRes` 「圖片解析度偏低，卡面可能模糊。」 (warning only).
+- Picker: `input type="file" accept="image/png,image/jpeg,image/webp,image/gif"`. The server detects the type from the file signature. Limits and error keys follow design D6 and copy-deck §8: `catalog.image.tooLarge` 「圖片超過 {maxMb} MB，請壓縮後再上傳。」 (maxMb = 10), `catalog.image.badType` 「只支援 PNG、JPEG、WebP、GIF。」, plus the `catalog.media.*` errors for frames, size, aspect, loop, decoded pixels and corrupt files. The client checks the size and type first. The server repeats every check.
+- **GIF (static or animated):** no crop dialog. The dialog shows the original at 2:3 with its animation and a summary line `catalog.media.summary` 「GIF・{width}×{height}・{frames} 幀・{loop}・{size}」. The file is stored byte for byte. Rotating, cropping or resizing a GIF is not offered.
+- **PNG / JPEG / WebP (static):** the dialog offers 「保留原圖（留白顯示）」 (default) or 「裁切為 2:3」 (drag to pan, zoom slider, keyboard arrows to pan). A 「預覽」 toggle shows the 2:3 frame with the rarity border and finish. If the source is under 512×768 px, warn `catalog.image.lowRes` 「圖片解析度偏低，卡面可能模糊。」 (warning only).
 - **Rights confirmation (required):** checkbox `catalog.image.rightsConfirm` 「我確認擁有此圖片的著作權或已取得授權，可用於卡牌並供觀眾收藏與交換。」 **[LEGAL]**. 「上傳」 stays disabled until it is checked. The confirmation is stored with the asset (who and when).
-- Actions: primary 「確認裁切並上傳」 (busy text 「上傳中…」), secondary 「取消」.
+- Actions: primary 「確認並上傳」 (busy text 「上傳中…」), secondary 「取消」.
+- Legacy 3:4 slots (anything still sized 3:4) show the 2:3 card with `contain` and empty side margins. They never crop.
 
 **Acceptance.**
-- [ ] An 11 MB file or a GIF is rejected client-side with the message above and server-side with a typed error.
+- [ ] An 11 MB file is rejected client-side with `catalog.image.tooLarge` and server-side with a typed error.
+- [ ] A 512×768, 8-frame, infinitely looping GIF is accepted. The stored asset's SHA-256 equals the selected file's, and the editor shows 「GIF・512×768・8 幀・無限循環」.
+- [ ] A 33-frame GIF, a 3:4 GIF, a 1025 px wide GIF, an APNG and an animated WebP are each rejected with their own error message, and nothing is stored.
+- [ ] A PNG, a JPEG and a WebP each still upload, both with and without the 2:3 crop. The no-crop version displays letterboxed.
 - [ ] Upload cannot be submitted while the rights checkbox is unchecked. The stored asset records the confirmation timestamp.
-- [ ] The saved image is exactly 3:4 and a thumbnail exists.
+- [ ] Every saved image has a static poster and a thumbnail. The grid shows the thumbnail, and no grid tile animates.
+
+## A3b. 批次匯入 (`/card-shop/sets/:id/import`)
+
+**Purpose.** Import a delivered artwork batch (manifest v2) into one set without re-uploading cards one by one (design D6).
+**Flow.**
+1. Choose the folder (`input type="file" webkitdirectory` plus drag-and-drop) that contains `manifest.json`. Files are matched by the manifest's relative paths.
+2. Rarity mapping card: one row per manifest label (普/閃/金/鑽). It is auto-matched to a tier by display name or code. Any unmatched label must be mapped with a select (`catalog.import.mapRarity`).
+3. Rights checkbox (`catalog.image.rightsConfirm`), once per batch.
+4. 「檢查」 uploads each file into staging (progress {done}/{total}) and validates it.
+5. Preview table: 編號 → serial `{SETCODE}-{number}`, thumbnail, 名稱, 稀有度, 格式・尺寸・幀數, content hash (short), 來源 hash 狀態 (已驗證 / 未提供原圖 / 不符), 結果 chip: 新增 success / 未變更 default / 警告 warning / 錯誤 error with the error text. Summary chips: 新增 {a} · 未變更 {u} · 錯誤 {e} · 警告 {w}. A filter shows only errors. The summary also lists files that are not in the manifest as warnings.
+6. Primary 「匯入 {a} 張卡牌」, disabled while any selected item has an error. Items with errors can be left out with a checkbox. The commit is atomic. Imported cards are drafts. Publishing still goes through A6.
+- Batch limits come from D6: 50 items, 200 MiB, 268,435,456 cumulative decoded pixels. An over-limit batch is rejected before staging finishes, with `catalog.import.batchLimit`.
+- Errors per item use `catalog.import.*` (copy-deck §8). An existing number with different content is never overwritten.
+
+**Acceptance.**
+- [ ] The NAS 2026-12-05 v2 batch (20 GIFs) previews 20 新增 with no errors. After 匯入, `{SETCODE}-001…020` exist as drafts: 5 each of 普/閃/金/鑽, each stored GIF byte-identical (same SHA-256) to its source file.
+- [ ] Running the same import again shows 20 未變更 and creates nothing.
+- [ ] Each of these is reported on its own row with the correct error, and the other items stay importable: a changed GIF under an existing number, a missing file, a frame count that differs from the manifest, an `original_file` hash mismatch, a `../` path, a duplicate number, and the number of a deleted card.
+- [ ] An unmapped rarity label blocks only its items until it is mapped.
+- [ ] A 51-item manifest is rejected with `catalog.import.batchLimit`.
+- [ ] A storage failure during commit leaves no imported card, and retrying succeeds.
 
 ## A4. AI generation panel (card editor, 「AI 生成」 tab)
 
@@ -95,7 +124,7 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 2. Prompt `catalog.ai.prompt` 提示詞: textarea, 1–1000 chars, with a counter.
 3. Text-assistant buttons (shown only if Claude text assistant is configured): 「改寫提示詞」 (`catalog.ai.rewrite`) shows the rewrite in a diff box with 「套用」/「保留原文」. 「建議名稱與說明」 (`catalog.ai.suggest`) shows 3 suggestions, and clicking one fills name and description (still editable). Claude never generates images. The UI labels these 「文字助理（Claude）」.
 4. Count 「產生張數」 1–4 (default 1). Each image counts toward the caps. The button shows the remaining quota.
-5. Primary 「產生圖片」 (busy 「產生中…」, typical wait text 「通常需要 10–60 秒」) → candidate gallery → 「使用這張」 opens the A3 crop dialog with the same rights checkbox, using AI wording `catalog.ai.rightsConfirm` 「我確認此 AI 生成圖片可依供應商條款用於卡牌。」 **[LEGAL]**
+5. Primary 「產生圖片」 (busy 「產生中…」, typical wait text 「通常需要 10–60 秒」) → candidate gallery → 「使用這張」 opens the A3 static dialog (keep original or crop to 2:3; requests ask the provider for 2:3 when supported) with the same rights checkbox, using AI wording `catalog.ai.rightsConfirm` 「我確認此 AI 生成圖片可依供應商條款用於卡牌。」 **[LEGAL]**
 - Errors (typed, `v-alert`):
   - content policy: `catalog.ai.refused` 「供應商拒絕了這個提示詞（內容政策）。請修改描述後再試，本次不會建立卡面。」
   - cap: `catalog.ai.capReached` 「已達今日（或本月）生成上限，{resetAt} 後可再使用。」 The button is disabled.
@@ -142,8 +171,8 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 **Layout.**
 1. Heading `publish.title` 發布到 Hub, lead 「發布後觀眾才能在 Card Hub 與 App 看到卡牌。序號、稀有度與卡組代碼發布後無法修改。」
 2. Hub status chip (reuse `hub.link.status.*`). If not `linked`, the primary action is disabled and a link to Card Hub 連結 is shown.
-3. 「變更內容」 card: summary chips 新增 {a} · 變更 {c} · 停止發行 {r} · 未變更 {u}, then grouped expandable lists per set. Each changed card shows field-level before→after (name, description, image thumbnail old/new, rarity label). Items that **become locked by this publish** get a lock badge `publish.willLock` 「發布後鎖定」.
-4. Blocking validation list (shown above the button, each item links to the offending card): card without image, set without cards, Hub link not ready. Publish is disabled while any item is listed.
+3. 「變更內容」 card: summary chips 新增 {a} · 變更 {c} · 停止發行 {r} · 未變更 {u}, then grouped expandable lists per set. Each changed card shows field-level before→after (name, description, static image thumbnail old/new with content-hash change, rarity label). Items that **become locked by this publish** get a lock badge `publish.willLock` 「發布後鎖定」.
+4. Blocking validation list (shown above the button, each item links to the offending card): card without image, card image that fails D6 validation, set without cards, Hub link not ready. Publish is disabled while any item is listed.
 5. 「發布紀錄」 table: 時間, 版本 (Hub catalog version), 結果 chip (成功 / 失敗 / 進行中), 摘要 (+a ~c −r), 錯誤訊息. Last 50 entries, paginated like `DonateDrawRecordsView`.
 - Confirm dialog: lists the locked fields ({n} 張卡牌的序號與稀有度將被鎖定) + required checkbox `publish.confirmLock` 「我了解發布後序號、稀有度與卡組代碼無法修改。」 → 「確認發布」.
 - Empty: 「目前沒有需要發布的變更。」 with the primary action disabled.
@@ -157,3 +186,4 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 - [ ] A Hub-unreachable failure writes a 「失敗」 log row, the Hub stays at the previous version, and the status chip shows 無法連線 (not 憑證失效).
 - [ ] A card without an image blocks publish and its validation item links to that card.
 - [ ] After success, set codes, serials and rarities of the published items are read-only in A1/A2.
+- [ ] A published GIF card is served by the Hub with the same SHA-256 as the site asset, and plays in the Card Hub web detail view (or shows its poster under reduced motion).

@@ -1,0 +1,24 @@
+{
+  "task": "issue-339-gif-card-format-spec",
+  "source": "Owner (Derek) explicitly approved the new card format and revision of old specs/limits; GitHub #339 updated 2026-12-05T07:41:46Z",
+  "route": {
+    "release_source": "gh release list (KonohaDerek/EasyLottery GitHub Releases)",
+    "release": "v0.0.7, published 2026-10-22T03:44:20Z, Latest, non-draft, non-prerelease",
+    "looked_up_at": "2026-12-05T07:42Z",
+    "assignment": "Claude plans (this spec PR); Codex implements later after independent review",
+    "jev": "not used: TYPESAFE_API_KEY absent in this session; manual routing fallback",
+    "pstack": "No pstack planning skill (poteto-mode) is exposed in this session; only setup-pstack is listed. Spec work done directly by the main Claude Opus 5.5 session; no subagents."
+  },
+  "scope": "Specification documents only: no implementation, no asset generation or rewriting, no merge, no deployment. NAS assets read-only and not committed.",
+  "decisions": {
+    "native_format": "2:3 portrait; GIF stored and published byte-for-byte with content_sha256; static PNG/JPEG/WebP still accepted (optional 2:3 crop); legacy 3:4 slots letterbox, never crop.",
+    "limits": "Per file <=10 MiB, decoded px <=16,777,216, RGBA <=64 MiB; GIF width 256-1024, 2:3 +-0.5%, 1-32 frames, loop <=10 s; static sides 64-4096; batch <=50 items, <=200 MiB, <=268,435,456 cumulative px; <=2 concurrent decodes / animated views.",
+    "import": "Manifest v2 staged import, per-item report, idempotent per (set, number), conflicts never overwrite, atomic commit, drafts only.",
+    "finish": "Rarity finish enum none/holo/gold_holo/diamond, seeded 普/閃/金/鑽, custom tiers allowed; GIFs get no extra overlay."
+  },
+  "not_decided_here": "10-cards-per-pack odds, supply/stock, duplicate-card policy, reveal layout, acquisition audit: owned by #340/#341/#342/#343/#362 and marked [XDEP].",
+  "limitations": [
+    "Limit values are product-lead proposals derived from the reference batch; they need the independent Codex review and owner acceptance.",
+    "Real-asset checks used a read-only pure-Python GIF structure parser, not the future production decoder; no pixel-level or browser playback test was possible because nothing is implemented."
+  ]
+}
