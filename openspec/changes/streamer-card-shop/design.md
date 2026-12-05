@@ -29,30 +29,156 @@ The Hub is a new deployable, `src/EasyLotteryCardHub` (ASP.NET Core, PostgreSQL,
 
 ### D3. Data model
 
-Streamer site (SQLite, via `SqliteSchemaMigrator`, one migration in wave 1): `shop_products(id, type, status, title)` where `type` is an open string and only `card_pack` is implemented; `card_rarities`; `card_sets`; `cards(id, set_id, serial_no, name, description, rarity_id, image_asset_id, source, ai_provider, ai_prompt)`; `card_packs(product_id, set_id, cover_asset_id, odds_json, rarity_supply_json, supply_limit)` where `rarity_supply_json` maps each rarity key to an optional finite quantity and `supply_limit` is an optional overall pack limit; `hub_link(site_client_id, encrypted_secret, tenant_id, last_publish_at)`; `hub_publish_log`.
+Streamer site (SQLite, via `SqliteSchemaMigrator`, one migration in wave 1): `shop_products(id, type, status, title)` where `type` is an open string and only `card_pack` is implemented; `card_rarities`; `card_sets`; `cards(id, set_id, serial_no, name, description, rarity_id, image_asset_id, source, ai_provider, ai_prompt)` where `source` is `upload | ai | import`; `card_rarities` gains `finish` (D6); `card_media_assets(id, format, width, height, frame_count, loop_count, loop_duration_ms, byte_size, decoded_pixels, content_sha256, source_sha256, poster_asset_id, thumbnail_asset_id)`; `card_import_batches` and `card_import_items` (D6); `card_packs(product_id, set_id, cover_asset_id, odds_json, rarity_supply_json, supply_limit)` where `rarity_supply_json` maps each rarity key to an optional finite quantity and `supply_limit` is an optional overall pack limit; `hub_link(site_client_id, encrypted_secret, tenant_id, last_publish_at)`; `hub_publish_log`.
 
-Card Hub (PostgreSQL): `streamers(tenant)`, `streamer_sites`, `catalog_sets`, `catalog_cards`, `catalog_packs` (published snapshots with version numbers; a published card's serial and rarity are immutable), `pack_odds_versions(pack_id, odds_version, odds_json, reason, published_at)`, `pack_rarity_supply(pack_id, rarity_key, supply_limit, drawn_count)` (lifecycle inventory independent of odds versions), `card_instances(id, card_id, owner_viewer_id NULL, status{reserved|owned|retired}, origin{pack|trade})`, `pack_draws(id, pack_id, odds_version, instance_id, site_payment_ref, rng_version, drawn_at)` unique on `(tenant, site_payment_ref)`, `redemption_codes`, `viewers`, `viewer_login_codes`, `viewer_groups`, `viewer_group_items`, `card_trades`, `audit_events` (append-only).
+Card Hub (PostgreSQL): `streamers(tenant)`, `streamer_sites`, `catalog_sets`, `catalog_cards` (with the published media `content_sha256`, format and poster/thumbnail references), `catalog_packs` (published snapshots with version numbers; a published card's serial and rarity are immutable), `pack_odds_versions(pack_id, odds_version, odds_json, reason, published_at)`, `pack_rarity_supply(pack_id, rarity_key, supply_limit, drawn_count)` (lifecycle inventory independent of odds versions), `card_instances(id, card_id, owner_viewer_id NULL, status{reserved|owned|retired}, origin{pack|trade})`, `pack_draws(id, pack_id, odds_version, instance_id, site_payment_ref, rng_version, drawn_at)` unique on `(tenant, site_payment_ref)`, `redemption_codes`, `viewers`, `viewer_login_codes`, `viewer_groups`, `viewer_group_items`, `card_trades`, `audit_events` (append-only).
 
 Serial numbers are `{tenant-slug}-{set.code}-{NNN}` so they are globally unique across streamers.
 
 ### D4. Draw engine (Hub)
 
-The Hub's `RandomNumberGenerator` (crypto RNG) selects a rarity by published weights, then a card uniformly within that rarity, inside one PostgreSQL transaction that also checks and advances lifecycle supply and inserts `card_instances(status=reserved)` and `pack_draws`. When a rarity is exhausted, that transaction stops draws using the old odds version, writes the next immutable odds version with remaining weights renormalized using largest-remainder basis-point rounding, and exposes it before another draw can proceed. Exhausting all rarity pools or the optional total limit stops the pack. Provably-fair commit/reveal (#324) is a later extension; `rng_version` keeps that path open.
+The Hub's `RandomNumberGenerator` (crypto RNG) selects a rarity by published weights, then a card uniformly within that rarity [XDEP #340/#362: now 10 cards per pack; supply, odds and duplicate policy are decided there], inside one PostgreSQL transaction that also checks and advances lifecycle supply and inserts `card_instances(status=reserved)` and `pack_draws`. When a rarity is exhausted, that transaction stops draws using the old odds version, writes the next immutable odds version with remaining weights renormalized using largest-remainder basis-point rounding, and exposes it before another draw can proceed. Exhausting all rarity pools or the optional total limit stops the pack. Provably-fair commit/reveal (#324) is a later extension; `rng_version` keeps that path open.
 
 ### D5. Donate card-pack activity and redemption codes
 
 - The donation form requires an email and explicit, legally reviewed consent (purpose, retention, deletion contact) plus an 18+ declaration. A minor's donation still succeeds but does not trigger a paid card-pack draw. No email or consent means the activity is not triggered.
-- On a confirmed paid callback over the threshold, the site calls `POST /hub/v1/draws` with the pack, the consented email and its payment reference (idempotency key). The Hub draws one card, issues a redemption code, and queues the email; the site receives the drawn card and publishes the OBS event. If the Hub is unreachable the site queues the request with retry and shows a pending state in OBS and admin.
+- On a confirmed paid callback over the threshold, the site calls `POST /hub/v1/draws` with the pack, the consented email and its payment reference (idempotency key). The Hub draws one card [XDEP #340/#342: now 10 cards per pack], issues a redemption code, and queues the email; the site receives the drawn card and publishes the OBS event. If the Hub is unreachable the site queues the request with retry and shows a pending state in OBS and admin.
 - Code: 120 random bits, Crockford base32, grouped `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`; only a SHA-256 hash is stored; expiry is 90 days; redemption is `UPDATE ... SET status='redeemed' WHERE code_hash=? AND status='issued' AND expires_at>now` (single winner); per-viewer and per-IP rate limits. An admin may resend the same code only while it remains valid, to the original consented email, without changing its expiry. Expired codes are not reissued in Wave 1.
 - Email is sent by the Hub with retry and recorded status. The recipient address and any recoverable code copy are retained only in encrypted delivery data for delivery and support, and deleted from databases, outboxes, logs and backups no later than 180 days after the later of redemption or code expiry. The redemption record stores only the code hash; streamer sites never store redemption codes.
 
-### D6. Images and AI generation
+### D6. Images, animated card media, ZIP import and AI generation (owner decision 2026-12-05)
 
-Uploads reuse the OBS asset storage (PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop and thumbnails). AI generation goes through `ICardImageProvider` adapters configured by the streamer (provider, model, encrypted API key, daily/monthly caps): OpenAI Images, Google Gemini/Imagen, Stability AI, FLUX, and an optional OpenAI-compatible endpoint. Claude (text-only) is used through `ICardTextAssistant` for prompt rewriting and card name/description suggestions. Model lists are fetched or configured, never hard-coded. Provider content-policy refusals map to a typed error. The streamer must confirm image rights on upload.
+The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". This section is the integrated draft of PR #370 and the parallel draft in PR #369, with the owner decisions of 2026-12-05 17:00 Taipei. Reference batch: the NAS handoff `卡包設計/月蝕引魂人/2026-12-05_v3` (20 GIFs). It replaces the earlier v2 handoff (512×768, 8 frames), which Derek rejected; v2 is no longer the reference. NAS is a private review and backup source. It is never a public origin, the server does not mount it, and its paths never appear in the product, logs or repository evidence.
+
+**Native format.** A card face is 2:3 portrait.
+- The real first batch (v3) is 900×1350: GIF89a, 12–16 frames, infinite loop, 90 ms frame delays (some cards hold one frame for 270 ms), 6.31–10.27 MB per file. The artwork already contains the card frame, card title, character name and number.
+- Recommended size for new artwork: **900×1350 (native 2:3) with 8–16 frames**. This is final: Derek approved it on 2026-12-05 at 17:00 Taipei. 900×1200 is only a 3:4 letterbox display container, never a card-face size; the GIF aspect rule therefore stays 2:3.
+- The platform never crops, re-encodes, resizes, flattens or regenerates a GIF card face. It keeps the original bytes and their frame order, timing, transparency, disposal and loop metadata.
+
+**Owner decision: batch composition and size (final, Derek 2026-12-05 17:00 Taipei, synced to #339).**
+- **First batch (delivered):** the 20 月蝕引魂人 GIFs of handoff v3, native 900×1350 (2:3), 普/閃/金/鑽 = 5/5/5/5, numbers 001–020. Derek had the batch regenerated as v3 (one `card_title` per card); v3 replaces v2. The platform stores the v3 files exactly as delivered and does not regenerate, re-number or re-label them.
+- **Next 20-card batch:** 普/閃/金/鑽 = 8/6/4/2. This is the artwork composition for that batch. It is not a draw probability; odds and supply belong to #340. The importer reads each card's rarity from its manifest and does not enforce or rewrite the composition.
+- **New card faces:** 900×1350 (2:3) recommended. 900×1200 is only a 3:4 letterbox display container.
+- History: an earlier note from a separate conversation recorded 900×1200 as the recommended size and 8/6/4/2 as the first-batch composition. That conflicted with the delivered 2:3 artwork at 5/5/5/5, so rounds 3–4 of PR #370 marked it pending. Derek's 17:00 approval resolves it as described above.
+
+**Accepted formats.** The type is detected from the file signature (magic bytes), not from the extension or the declared MIME type.
+
+**Three separate budgets.** Every limit below belongs to exactly one of these:
+- **(A) Compressed bytes:** the size of the file or archive as stored or transferred.
+- **(B) Cumulative frame pixels:** width × height × frame count. This bounds total decode work.
+- **(C) Live working memory:** the RAM one decode or one view holds at any moment.
+
+| | Static PNG / JPEG / WebP (unchanged, compatible) | GIF (static or animated) |
+| --- | --- | --- |
+| Stored card face | Existing OBS asset storage path. Optional 2:3 crop; without a crop the image is shown letterboxed. | Original bytes, byte for byte, identified by the server-computed `content_sha256` |
+| (A) File size | ≤ 10 MiB (10,485,760 bytes), as before | ≤ 30 MiB (31,457,280 bytes) |
+| Dimensions | Each side 64–4096 px | Logical screen width 256–1200 px; aspect 2:3 within 0.5% (`abs(3·w − 2·h) ≤ 0.015·w`); maximum canvas 1200×1800. A low-resolution warning (not an error) appears below 512×768. |
+| Frames and timing | Exactly 1 frame. Animated PNG (APNG) and animated WebP are rejected. | 1–300 frames. Delays of 0–1 cs count as 10 cs. One loop ≤ 10 s. |
+| (B) Cumulative frame pixels | ≤ 16,777,216 | ≤ 67,108,864 per file. Recommended 900×1350 allows up to 55 frames, with 8–16 recommended; the 1200×1800 maximum allows 31 frames. |
+| (C) Live working memory per decode | ≤ 64 MiB (w × h × 4) | ≤ 32 MiB. A streaming compositor holds the canvas, a restore buffer and the current frame (3 × w × h × 4 ≤ 25.9 MB at 1200×1800), never all frames at once. |
+| Processing time | ≤ 15 s per file | ≤ 15 s per file |
+| Structure | Must decode completely | Every frame rectangle lies inside the logical screen; parsing must reach the trailer with no trailing bytes |
+
+Reference card (v3, 900×1350, 16 frames):
+- (A) 6.31–10.27 MB
+- (B) 19,440,000 frame pixels
+- (C) about 14.6 MB of working memory
+
+The server checks the header-declared dimensions × frames against budgets (B) and (C) before it allocates any buffer. A small file that declares a huge canvas or frame count is therefore rejected without being decoded. Every limit maps to a typed error (card-catalog spec, copy-deck §8). Static uploads, static AI images and their limits are unchanged.
+
+**Derived static images.** Each asset gets:
+- a poster: frame 1, fully composited, PNG at native size;
+- a thumbnail: WebP, 300×450 (2:3).
+
+Derived images never replace or change the original. A 3:4 legacy slot shows the 2:3 thumbnail letterboxed.
+
+**Display contract and fallback (Card Hub web, App, streamer site, OBS).**
+- Static poster or thumbnail is used for: lists, grids, the shop, the collection, card backs, publish diffs, emails, and the 10 face-down cards in the reveal ring.
+- The original GIF plays (encoded timing and loop) in a card detail, a revealed card and the OBS reveal. It plays only while visible, and stops on navigation or when the app is backgrounded.
+- Fallback order: when reduced motion is on, or the decoder or network fails, show the static poster or thumbnail. If that also fails, show a placeholder.
+- Reduced motion sources: `prefers-reduced-motion`, the OS setting in the App, and in OBS the overlay URL `motion=static|full` (default `full`). OBS has no reduced-motion media query. Under reduced motion a play control is offered.
+- Fallback never changes ownership or draw results.
+- Client live budget (C): at most 2 animations play at the same time in one view, and their combined frame pixels must stay ≤ 67,108,864. If two cards would exceed that, only the focused card plays. Two reference cards total 6,291,456.
+- A legacy 3:4 container shows the 2:3 card with `contain` and empty left and right margins of 1/18 of the container width each (about 5.6%). It never crops.
+- Android wallpaper export uses a static composited frame at device resolution with the existing viewer watermark. There is no animated wallpaper, and capture protection is unchanged.
+- Acceptance targets: Android phase one and iOS Safari web. Native iOS stays deferred (D8).
+
+**Rarity finish.** Every rarity tier has a `finish` from an open enum, and an `effect_mode` of `none | embedded | overlay`:
+
+| finish | Default tier | Effect |
+| --- | --- | --- |
+| `none` | 普 | Matte, no reflection |
+| `holo` | 閃 | Laser/holographic sweep |
+| `gold_holo` | 金 | Gold foil plus laser |
+| `diamond` | 鑽 | Shattered-diamond/diagonal/grid strong flash |
+
+- Default seed: 普/閃/金/鑽 with these finishes. Streamers can still add, rename, recolor and reorder tiers (1–10 tiers).
+- Static faces use `overlay`: the client renders the finish (a still sheen under reduced motion).
+- Animated GIFs use `embedded`: their effect is baked in, and no second overlay is added. A 普 card may animate without any finish.
+- Existing tier configurations and published assignments are not migrated or remapped.
+
+**ZIP manifest import.** The streamer uploads one ZIP whose root contains `manifest.json`. The ZIP is staged with resumable chunks of ≤ 16 MiB, so no single request carries the whole archive. The server validates everything, shows a preview with a per-item report, and creates drafts atomically only after the streamer confirms. There is no NAS mount, and nothing is published automatically.
+
+*Supported manifest: the actual NAS v2 and v3 fields.* The two handoffs use different shapes, and both must import.
+- Top level: a `cards` list. v2 also has `version`, `card_size`, `frame_count`, `loop`, `rarity_counts` and `created_at`; v3 has only `character_name` and `character_reference_sha256`. Top-level totals are optional, but when present they must match the card list.
+- Per card, required: `number`, `rarity`, `file`, `width`, `height`, `frames`, `loop`, `source_sha256`, and a name from `card_name` (v2) or `card_title` (v3). Optional: `original_file`, and `loop_count` (v3; 0 means infinite and must match the file's NETSCAPE loop count).
+- Kept as read-only metadata: `character_name`, `outfit`, `pose`, `expression`, `scene`, `location`, `shot_type`, `rarity_effect`, `source_kind`, `character_reference_sha256`, `replaces_v1`. Unknown fields are ignored.
+
+*Hashes.*
+- `content_sha256` is computed by the server from the GIF bytes. Neither manifest has a GIF hash; `source_sha256` hashes the PNG source artwork.
+- When `original_file` is in the ZIP, its SHA-256 must equal `source_sha256`. That original is only evidence: it is never stored as the card face or published. When it is missing, the preview shows 「來源 hash 未驗證」 as a warning.
+- The server, not the manifest, determines media metadata, serials, ownership and publish status.
+
+*Archive safety.*
+- Rejected outright: absolute paths, `..` segments, symlinks, encrypted entries, duplicate names after Unicode NFC normalization (macOS ZIPs store NFD names), and any entry with a compression ratio over 100:1.
+- Matching: `file` and `original_file` are matched against entries after NFC normalization.
+- Entries the manifest does not reference are listed as ignored warnings and never decoded or executed. In v3 these are `README.md`, `build_cards.py` and `contact_sheets/`; in v2 they were `contact_sheets/` and `replaced_sources/`.
+
+*Numbering and rarity.*
+- The serial is `{SETCODE}-{number}`, where `number` has 3 or more digits and is unique in the manifest.
+- The number of a deleted card is rejected, because serials are never reused. After the import, the set's auto-serial counter moves past the highest imported number.
+- Each rarity label maps to a tier by display name or code. A label that is a tier name plus the suffix 卡 (v3 uses 普卡/閃卡/金卡/鑽卡) also matches that tier. Unmapped labels block their items until the streamer maps them explicitly.
+
+*Idempotency and atomicity.*
+- The batch id is the SHA-256 of the `manifest.json` bytes plus the target set. Each item's key is (tenant, set, number) plus its `content_sha256`.
+- Same item, same content: a no-op reported as 未變更. Same number with different content: a conflict, never an overwrite. Same content under another number: rejected as duplicate content.
+- Retrying a committed batch creates nothing. Published cards are never modified.
+- The commit is one transaction for the valid items the streamer selected. A failed commit leaves no visible drafts, and its staged objects are cleaned up.
+- Staging that is not committed expires after 24 hours.
+- Import uses no AI quota. The rights confirmation is recorded once per batch.
+
+*Batch budgets.*
+
+| Budget | Limit | Reference batch |
+| --- | --- | --- |
+| Cards | ≤ 50 | 20 |
+| Archive entries | ≤ 1000 | |
+| (A) Expanded ZIP payload | ≤ 1.5 GiB (1,610,612,736 bytes, i.e. 50 × 30 MiB) | GIFs total 40,505,247 bytes; the whole folder, originals included, expands to 120,540,141 bytes in 49 files (about 0.11 GiB) |
+| (A) Each referenced media or original entry | ≤ 30 MiB | |
+| (B) Cumulative frame pixels | ≤ 1,073,741,824 (50 recommended cards at 900×1350 × 16 frames = 972,000,000) | 62,914,560 |
+| (C) Server live memory | At most 2 decodes at a time, with buffers released between items: ≤ 128 MiB peak | |
+| Processing time | ≤ 10 minutes | |
+
+**Publication to the Hub.**
+- Original, poster and thumbnail objects use tenant-scoped, versioned identifiers, with metadata: media type, width, height, animated flag, frame count, loop duration, loop count, byte size, `content_sha256`, effect mode.
+- The Hub stages and verifies every object (the hash must match) before it atomically switches the catalog version. On any failure the previous snapshot stays active and the staged objects are removed.
+- The original bytes are served with their real content type, an ETag equal to `content_sha256`, immutable caching and no transcoding. Cache keys include the asset version.
+- An image update keeps the serial, rarity and ownership.
+- Existing static references remain readable.
+- Tenant access, retention and deletion rules apply unchanged.
+
+**Data and rollback.**
+- Card media metadata is added additively, and the legacy `image_asset_id` stays readable. Binaries stay out of the database.
+- Rollback disables new import and playback and keeps the previous catalog snapshot. Media and metadata are kept, with no destructive downgrade.
+- Monitoring covers rejection reasons, import duration, staged-object cleanup, publish failures, decode latency and the client fallback rate. Private paths and secrets are never logged.
+
+**AI generation.** AI generation goes through `ICardImageProvider` adapters configured by the streamer (provider, model, encrypted API key, daily/monthly caps): OpenAI Images, Google Gemini/Imagen, Stability AI, FLUX, and an optional OpenAI-compatible endpoint. Requests ask for a 2:3 portrait when the provider supports it. Results follow the static path. Claude (text-only) is used through `ICardTextAssistant` for prompt rewriting and card name/description suggestions. Model lists are fetched or configured, never hard-coded. Provider content-policy refusals map to a typed error. The streamer must confirm image rights on upload, import, and AI use.
+
+**Cross-issue dependencies (not decided in #339).** A pack is now fixed at 10 cards (#340, #341, #342, #343, #362, 2026-12-05). The older one-card-per-pack wording in D4, D5, D7, card-packs, card-pack-donate-redemption, ux-spec-340 and copy-deck §7 is superseded by the ten-card decision and is marked `[XDEP]`. #340 and #342 update its transaction details. Draw probability, stock/supply, duplicate-card policy, the 10-card reveal layout and the acquisition audit belong to those issues. #339 adds only these constraints: a revealed card plays its original media under the decode budget above, reduced motion shows posters, and every card instance references the published `content_sha256`. #340 also decides whether pack covers (still static, 3:4 crop in ux-spec-340) adopt the 2:3 rules.
 
 ### D7. Pack-opening animation
 
-One Vue component (web + OBS) and one React Native implementation share a stage timeline spec: select -> focus (3-5 s) -> ready flip (2-3 s) -> tear (swipe or auto) -> flash and reveal (1.5-2 s) -> result; rarity controls glow, particles, and sound; skippable; honors reduced motion. OBS plays the automatic variant (8-10 s). Exact visuals follow #341.
+One Vue component (web + OBS) and one React Native implementation share a stage timeline spec: select -> focus (3-5 s) -> ready flip (2-3 s) -> tear (swipe or auto) -> flash and reveal (1.5-2 s) -> result; rarity controls glow, particles, and sound; skippable; honors reduced motion. Card faces follow the D6 display contract (original GIF playback, posters under reduced motion, at most 2 animated cards at a time). [XDEP #341: 10-card ring reveal] OBS plays the automatic variant (8-10 s). Exact visuals follow #341.
 
 ### D8. Mobile app (React Native, Expo)
 

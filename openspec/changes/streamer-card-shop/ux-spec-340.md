@@ -14,7 +14,7 @@ Nav additions (inside 「卡牌商店」, after 發布到 Hub): `卡包 /card-sh
 
 ## B1. 卡包列表 (`/card-shop/packs`)
 
-- Layout: heading (`pack.list.title` 卡包, lead `pack.list.lead` 「每包抽出 1 張卡牌。卡包發布後，機率會公開在商店頁。」) → 「新增卡包」 → table: 封面 thumbnail, 名稱, 卡組, odds 版本 (`v{n}` or 「未發布」), 狀態 chip (草稿 / 販售中 success / 已售完 default / 有未發布變更 warning / 已停售), 已抽 / 上限.
+- Layout: heading (`pack.list.title` 卡包, lead `pack.list.lead` 「每包抽出 1 張卡牌。卡包發布後，機率會公開在商店頁。」 **[XDEP #340/#341/#342/#343/#362]** 2026-12-05: a pack is now fixed at 10 cards. This #339 PR does not change this text; the owning issues update it.) → 「新增卡包」 → table: 封面 thumbnail, 名稱, 卡組, odds 版本 (`v{n}` or 「未發布」), 狀態 chip (草稿 / 販售中 success / 已售完 default / 有未發布變更 warning / 已停售), 已抽 / 上限.
 - Empty: `pack.list.empty` 「還沒有卡包。卡包需要一個已發布的卡組。」. If no set is published, the primary action changes to 「前往發布卡組」.
 - Loading and error follow the records-page pattern (`v-progress-circular`, error + 「重新載入」).
 
@@ -29,7 +29,7 @@ Sections in order:
 |---|---|---|
 | title | `pack.field.title` 卡包名稱 | 1–40 chars |
 | set | `pack.field.set` 卡組 | Required. Only sets that are **published to Hub** are listed. Locked after the first pack publish (changing it would invalidate odds history). |
-| cover | `pack.field.cover` 卡包封面 | Required to publish. Same upload + 3:4 crop + rights checkbox as #339 A3 (`catalog.image.rightsConfirm` **[LEGAL]**). Upload only, no AI generation. **[OWNER]** Should AI generation be allowed for covers? |
+| cover | `pack.field.cover` 卡包封面 | Required to publish. Same upload + 3:4 crop + rights checkbox as #339 A3 (`catalog.image.rightsConfirm` **[LEGAL]**). **[XDEP #340]** #339 A3 now keeps original GIF bytes and offers an optional 2:3 crop for static images, while pack covers stay static with a 3:4 crop until #340 decides otherwise. Covers must still meet the D6 static limits. Upload only, no AI generation. **[OWNER]** Should AI generation be allowed for covers? |
 | donateActivity | `pack.field.donate` Donate 活動 | Select from existing Donate 活動. Price = that activity's 最低贊助金額. Hint: 「價格與付款沿用 Donate 活動設定；抽卡觸發於 Donate 卡包活動上線後生效。」 **[OWNER]** Confirm the pack↔Donate binding lives here vs in #342. |
 
 2. **抽卡機率** (`pack.odds.title` 抽卡機率). One row per rarity, in rarity sort order:
@@ -77,7 +77,7 @@ Sections in order:
 ## B4. 公開卡牌商店 (`/shop`, public, no auth)
 
 **Purpose.** Show packs, price and **odds before any donation** (D10, D12, R2; Taiwan rule: on the purchase page, as %).
-**Layout (top to bottom).** Header (eyebrow CARD SHOP, h1 卡牌商店, lead `shop.lead` 「每次 Donate 達指定金額可抽 1 包，每包 1 張卡牌。」) → pack grid (1 column on mobile, 2–3 on desktop). Each pack card, in this order:
+**Layout (top to bottom).** Header (eyebrow CARD SHOP, h1 卡牌商店, lead `shop.lead` 「每次 Donate 達指定金額可抽 1 包，每包 1 張卡牌。」 **[XDEP #340/#341/#342/#343/#362]** 2026-12-05: a pack is now fixed at 10 cards. This #339 PR does not change this text; the owning issues update it.) → pack grid (1 column on mobile, 2–3 on desktop). Each pack card, in this order:
 1. Cover (3:4, `alt` = pack name), badges: 限量 / 已售完.
 2. Name, set name, 價格 `shop.price` 「單筆 Donate 滿 NT${amount}」.
 3. **Odds table**, always expanded and never behind a click: title `shop.odds.title` 抽卡機率. Intro line `shop.odds.line` with each row as `shop.odds.item` (「{rarity} {percent}%」, 2 decimals). Columns 稀有度 · 機率 · (限量時) 剩餘. Footnote `shop.odds.footnote`. Meta line `shop.odds.version` 「機率版本 v{n}，更新於 {publishedAt}」.

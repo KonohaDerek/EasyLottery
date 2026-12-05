@@ -1,0 +1,71 @@
+{
+  "task": "issue-339-gif-card-format-spec",
+  "source": "Owner (Derek) explicitly approved the new card format and revision of old specs/limits; GitHub #339 updated 2026-12-05T07:41:46Z",
+  "route": {
+    "release_source": "gh release list (KonohaDerek/EasyLottery GitHub Releases)",
+    "release": "v0.0.7, published 2026-10-22T03:44:20Z, Latest, non-draft, non-prerelease",
+    "looked_up_at": "2026-12-05T07:42Z",
+    "assignment": "Claude plans (this spec PR); Codex implements later after independent review",
+    "jev": "not used: TYPESAFE_API_KEY absent in this session; manual routing fallback",
+    "pstack": "No pstack planning skill (poteto-mode) is exposed in this session; only setup-pstack is listed. Spec work done directly by the main Claude Opus 5.5 session; no subagents."
+  },
+  "scope": "Specification documents only: no implementation, no asset generation or rewriting, no merge, no deployment. NAS assets read-only and not committed.",
+  "decisions": {
+    "native_format": "Native 2:3 portrait (first batch v3 900x1350; new faces 900x1350 recommended); GIF stored and published byte-for-byte with content_sha256; static PNG/JPEG/WebP still accepted (optional 2:3 crop); 3:4 slots (e.g. 900x1200) letterbox, never crop.",
+    "recommended_size": "FINAL (Derek, 2026-12-05 17:00 Taipei): 900x1350 native 2:3, 8-16 frames; 900x1200 is only a 3:4 letterbox display container.",
+    "first_batch": "FINAL (Derek, 2026-12-05 17:00 Taipei; artwork replaced by handoff v3 at Derek's direction, 2026-12-06): first 20 delivered GIFs stay 普/閃/金/鑽 = 5/5/5/5; the next 20-card batch uses 8/6/4/2 artwork composition, not draw odds.",
+    "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
+    "import": "ZIP with NAS manifest (v2 or v3 shape; v3 card_title, loop_count and 普卡-style rarity labels supported), staged resumable upload, per-item report, idempotent per (tenant, set, number, content hash), conflicts never overwrite, atomic draft creation, drafts only.",
+    "finish": "Rarity finish enum none/holo/gold_holo/diamond, seeded 普/閃/金/鑽, custom tiers allowed; GIFs get no extra overlay."
+  },
+  "not_decided_here": "10-cards-per-pack odds, supply/stock, duplicate-card policy, reveal layout, acquisition audit: owned by #340/#341/#342/#343/#362 and marked [XDEP].",
+  "limitations": [
+    "Limit values are product-lead proposals derived from the reference batch; they need the independent Codex review and owner acceptance.",
+    "Real-asset checks used a read-only pure-Python GIF structure parser, not the future production decoder; no pixel-level or browser playback test was possible because nothing is implemented."
+  ],
+  "revision_2": {
+    "date": "2026-12-05",
+    "trigger": "Independent Codex reviewer t13z REQUEST_CHANGES on #370 (57c8427) and #369; owner asked to make #370 the single integrated draft without touching #369",
+    "integrated_from_369": [
+      "GIF file-size limit 30 MiB (31,457,280 bytes)",
+      "ZIP manifest import (no NAS mount)",
+      "static watermarked wallpaper frame, no animated wallpaper",
+      "versioned staged media publication with atomic catalog switch",
+      "client fallback poster -> placeholder, play only when visible",
+      "embedded vs overlay effect mode"
+    ],
+    "kept_from_370": [
+      "native 2:3, real first batch 512x768, no crop",
+      "cumulative frame pixels, live working memory, batch limits, max 2 concurrent decodes",
+      "NAS v2 manifest fields, server-computed GIF hash, idempotent atomic draft creation",
+      "static PNG/JPEG/WebP compatibility"
+    ],
+    "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
+    "evidence_policy": "Repository evidence keeps aggregate results only: no private NAS absolute paths and no per-asset hashes. The earlier commit 57c8427 is not rewritten.",
+    "historical_snapshot_note": "The two fields below are the round-2 (48d38d5) wording, kept for history only. revision_3 and the canonical decisions.recommended_size / decisions.first_batch supersede them.",
+    "recommended_round2_superseded": "900x1350, 8-16 frames (within all limits: up to 55 frames per file; 50 cards x 16 frames fits the batch budget). 900x1200 is only a 3:4 letterbox container.",
+    "first_batch_round2_superseded": "Actual delivered composition 普/閃/金/鑽 = 5/5/5/5. 8/6/4/2 from #369 is recorded only as an unconfirmed future-batch target, not artwork and not draw odds; no regeneration or relabelling."
+  },
+  "revision_3": {
+    "trigger": "Codex t13z round 2 REQUEST_CHANGES on 48d38d5 (OpenSpec 52/52 and 3 CI checks passed)",
+    "owner_inputs_in_conflict": {
+      "confirmed_by_derek_separate_conversation": "900x1200 recommended size; first batch N/R/UR/SCR = 8/6/4/2; keep existing artwork",
+      "delivered_artwork": "20 GIFs, native 512x768 (2:3), 5/5/5/5",
+      "status": "conflict pending Derek's decision; not 'unconfirmed'"
+    },
+    "interim_rule": "Keep all original assets unchanged; no regeneration, renumbering or relabelling; 900x1200 is a letterbox container proposal; 8/6/4/2 is a confirmed target that conflicts with the current artwork and is not draw odds; interim recommended size 900x1350.",
+    "ten_card_xdep": "card-packs and card-pack-donate-redemption one-card wording marked superseded; #340/#342 own transaction details; no odds/supply/duplicate policy decided.",
+    "history": "Commit 57c8427 still contains a private NAS absolute path and non-secret per-asset content hashes; current tree is clean; no force push or history deletion. A clean replacement branch is only proposed, not executed.",
+    "historical_snapshot_note": "revision_3 records the round-3/4 interim state (conflict pending decision). Resolved by revision_5; kept for history only."
+  },
+  "revision_5": {
+    "date": "2026-12-05T17:00+08:00",
+    "trigger": "Derek replied 同意 in the project conversation to both product confirmations; synced to #339",
+    "decisions": {
+      "first_batch": "Delivered 20 GIFs keep 5/5/5/5 as is",
+      "next_batch": "Next 20-card batch 8/6/4/2 (composition, not odds)",
+      "recommended_size": "900x1350 native 2:3; 900x1200 only a 3:4 letterbox container"
+    },
+    "unchanged": "30 MiB GIF limit, ZIP import, static watermarked wallpaper, ten-card XDEP to #340/#341/#342/#343/#362, original assets untouched, git history not rewritten"
+  }
+}

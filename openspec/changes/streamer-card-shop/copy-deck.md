@@ -1,6 +1,6 @@
 # Streamer Card Shop：zh-TW 文案表（Copy Deck）
 
-版本：v0.1 草稿（2026-11-14）
+版本：v0.1 草稿（2026-11-14）；2026-12-05 新增 §8 卡牌素材與批次匯入（#339，design D6）
 依據：`openspec/changes/streamer-card-shop/design.md` D2、D5、D8、D10、D11 與 specs/
 語系：zh-TW，全形標點；品牌與技術名詞（EasyLottery、Card Hub、Passkey、OBS、Donate、email）沿用既有介面寫法，不翻譯。
 
@@ -315,6 +315,93 @@
 | `app.noCashValue` | 卡牌無現金價值、不得轉售換取金錢。 [需法務確認] |
 | `app.trade.noCashValue` | 交換僅限卡牌互換，不提供任何金錢、點數或價格。 [需法務確認] |
 
+> [XDEP #340/#341/#342/#343/#362] 2026-12-05 已確認每包固定 10 張。`shop.odds.line`、`shop.lead`、`pack.list.lead` 等「每包 1 張」文案由上述 issue 改寫，機率、庫存與重複卡政策也由它們決定；本次 #339 規格 PR 不修改。
+
+---
+
+## 8. 卡牌素材與批次匯入（實況主管理介面，#339）
+
+依 design D6（2026-12-05 實況主核准）：卡面原生 2:3；GIF 保留原始檔案；PNG／JPEG／WebP 靜態圖照舊支援。數值佔位符由伺服器回傳的限制值帶入，避免文案與設定不一致。
+
+### 8.1 上傳與格式
+
+| Key | 文案 |
+| --- | --- |
+| `catalog.image.badType` | 只支援 PNG、JPEG、WebP、GIF。 |
+| `catalog.image.tooLarge` | 圖片超過 {maxMb} MB，請壓縮後再上傳。（靜態圖 10 MB、GIF 30 MB） |
+| `catalog.image.lowRes` | 圖片解析度偏低，卡面可能模糊。 |
+| `catalog.image.keepOriginal` | 保留原圖（留白顯示） |
+| `catalog.image.crop23` | 裁切為 2:3 |
+| `catalog.image.gifNoCrop` | GIF 會以原始檔案保存，不裁切、不壓縮。 |
+| `catalog.media.summary` | {format}・{width}×{height}・{frames} 幀・{loop}・{size} |
+| `catalog.media.loopInfinite` | 無限循環 |
+| `catalog.media.loopCount` | 播放 {count} 次 |
+| `catalog.media.animatedChip` | 動態 |
+| `catalog.media.animatedStaticFormat` | 不支援動態 PNG 或動態 WebP，動態卡面請使用 GIF。 |
+| `catalog.media.tooManyFrames` | GIF 最多 {maxFrames} 幀，這個檔案有 {frames} 幀。 |
+| `catalog.media.recommended` | 建議尺寸 900×1350（2:3），8–16 幀。〔已定案 2026-12-05：900×1200 僅作 3:4 留白展示容器，見 design D6〕 |
+| `catalog.media.dimensions` | 圖片尺寸不符：GIF 寬度需介於 {minWidth}–{maxWidth} px；靜態圖每邊需介於 {minSide}–{maxSide} px。 |
+| `catalog.media.aspect` | GIF 卡面需為 2:3 直式比例（例如 900×1350），這個檔案是 {width}×{height}。 |
+| `catalog.media.decodedPixels` | 動畫總像素（寬 × 高 × 幀數）超過上限，請降低尺寸或幀數。 |
+| `catalog.media.loopDuration` | GIF 一次循環最長 {maxSeconds} 秒。 |
+| `catalog.media.corrupt` | 檔案已損毀或格式不完整，請重新匯出後再上傳。 |
+| `catalog.rarity.finish` | 卡面效果 |
+| `catalog.rarity.finish.none` | 無反光（普） |
+| `catalog.rarity.finish.holo` | 雷射反光（閃） |
+| `catalog.rarity.finish.gold_holo` | 燙金＋雷射（金） |
+| `catalog.rarity.finish.diamond` | 碎鑽強閃（鑽） |
+| `catalog.rarity.finish.gifHint` | GIF 卡面已包含效果，不會另外疊加。 |
+
+### 8.2 批次匯入
+
+| Key | 文案 |
+| --- | --- |
+| `catalog.import.title` | 從 ZIP 匯入 |
+| `catalog.import.lead` | 選擇根目錄含 manifest.json 的 ZIP 檔。匯入前會先檢查每張卡，確認後才一次建立草稿卡牌；已存在且內容不同的卡牌不會被覆蓋，已發布的卡牌不受影響。 |
+| `catalog.import.chooseZip` | 選擇 ZIP 檔 |
+| `catalog.import.uploading` | 正在上傳 {percent}% |
+| `catalog.import.check` | 檢查 |
+| `catalog.import.progress` | 正在檢查 {done}/{total} |
+| `catalog.import.mapRarity` | 「{label}」對應到哪個稀有度？ |
+| `catalog.import.summary` | 新增 {added}・未變更 {unchanged}・警告 {warnings}・錯誤 {errors} |
+| `catalog.import.onlyErrors` | 只看錯誤 |
+| `catalog.import.commit` | 建立 {count} 張草稿 |
+| `catalog.import.done` | 已匯入 {count} 張草稿卡牌，發布到 Hub 後觀眾才看得到。 |
+| `catalog.import.failed` | 匯入失敗，沒有建立任何卡牌，請稍後再試。 |
+| `catalog.import.status.added` | 新增 |
+| `catalog.import.status.unchanged` | 未變更 |
+| `catalog.import.status.warning` | 警告 |
+| `catalog.import.status.error` | 錯誤 |
+| `catalog.import.sourceVerified` | 來源已驗證 |
+| `catalog.import.sourceUnverified` | 未提供原圖，來源 hash 未驗證 |
+| `catalog.import.manifestInvalid` | manifest.json 格式不正確或總數不一致：{detail} |
+| `catalog.import.fileMissing` | 找不到檔案 {file}。 |
+| `catalog.import.fileUnlisted` | {file} 不在 manifest 中，已略過。 |
+| `catalog.import.archiveUnsafe` | ZIP 檔內有不安全或無法讀取的項目（{file}），整批未匯入。 |
+| `catalog.import.pathInvalid` | 檔案路徑 {file} 不安全或不在 ZIP 內。 |
+| `catalog.import.numberInvalid` | 編號 {number} 格式不正確，需為 3 位以上數字。 |
+| `catalog.import.numberDuplicate` | 編號 {number} 在 manifest 中重複。 |
+| `catalog.import.serialRetired` | 序號 {serial} 曾被刪除，序號不可重複使用。 |
+| `catalog.import.rarityUnmapped` | 稀有度「{label}」尚未對應。 |
+| `catalog.import.metadataMismatch` | {file} 的實際內容（{actual}）與 manifest（{expected}）不符。 |
+| `catalog.import.sourceHashMismatch` | 原圖 {file} 的 hash 與 manifest 不符。 |
+| `catalog.import.contentConflict` | 序號 {serial} 已存在且內容不同，不會覆蓋。 |
+| `catalog.import.duplicateContent` | 這張圖片已是 {serial}，不重複建立。 |
+| `catalog.import.batchLimit` | 一次最多匯入 {maxItems} 張、解壓後總計 {maxGb} GB；這批超過上限，請分批匯入。 |
+
+### 8.3 播放與降低動態（Card Hub、App、網站、OBS）
+
+| Key | 文案 |
+| --- | --- |
+| `card.media.play` | 播放動畫 |
+| `card.media.pause` | 暫停動畫 |
+| `card.media.reducedMotion` | 已依你的「減少動態效果」設定顯示靜態卡面。 |
+| `card.media.loadFailed` | 動畫無法載入，先顯示靜態卡面。 |
+| `card.media.alt` | {cardName}・{serialNo}・{rarity} |
+| `obs.card.motion.label` | 卡面動畫 |
+| `obs.card.motion.full` | 播放 |
+| `obs.card.motion.static` | 靜態 |
+
 ---
 
 ## 需法務確認清單
@@ -326,6 +413,7 @@
 5. `redeem.email.body.noCashValue`、`shop.noCashValue`、`app.noCashValue`、`app.trade.noCashValue`：無現金價值與禁止轉售聲明。
 6. `shop.odds.preDonate`：機率揭露位置與用語是否符合 App Store／Google Play 及國內規範。
 7. `app.tenant.pendingDeletion.*`：30 天通知內容與刪除後保留項目。
+8. `catalog.image.rightsConfirm`（含批次匯入時一次確認整批）、`catalog.ai.rightsConfirm`：圖片權利聲明（見 ux-spec-339 A3／A3b／A4）。
 
 ## 待確認事項（非法務）
 

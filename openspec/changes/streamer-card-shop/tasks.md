@@ -23,7 +23,11 @@
 
 ## 2a. Catalog and images - #339 (Codex)
 - [ ] Site: rarity tiers, sets, serialized cards, product type registry with `card_pack`; publish to Hub with versioned snapshots.
-- [ ] Image upload with crop/thumbnail; `ICardImageProvider` adapters (OpenAI, Gemini/Imagen, Stability, FLUX, OpenAI-compatible) and `ICardTextAssistant` (Claude); encrypted keys; usage caps.
+- [ ] Card media per design D6 (2026-12-05): detect the type by signature; keep GIF bytes unchanged with `content_sha256`; static PNG/JPEG/WebP with optional 2:3 crop; per-file and decode limits checked before buffers are allocated; poster and thumbnail; typed errors; rarity `finish` with the 普/閃/金/鑽 seed.
+- [ ] ZIP import with the NAS v2 and v3 manifest shapes: resumable staged upload, archive safety (paths, symlinks, encryption, ratio, NFC), preview with per-item errors, server-computed content hash plus source-hash check, idempotency per (tenant, set, number, hash), no overwrite, atomic draft creation, separate budgets for bytes, frame pixels and working memory, batch limits, staged cleanup.
+- [ ] Hub media publication: versioned tenant-scoped objects, staged and verified before an atomic catalog switch, original bytes served untranscoded; client fallback (poster, then placeholder) and a static watermarked wallpaper frame.
+- [ ] Tests: synthetic GIF fixtures generated in CI for each limit and error (frames, width, aspect, loop, cumulative frame pixels, decoded-pixel bomb, truncated/trailing bytes, APNG/animated WebP, extension mismatch, 11 MB static, 30 MiB + 1 byte GIF) plus 900×1350/16-frame and 1200×1800/31-frame acceptance and static regression. Real-asset acceptance: import a ZIP of the 2026-12-05 v3 handoff locally (20 GIFs, 900×1350, never committed). In `.agents/verification/`, record only aggregate results; no private paths and no per-asset hashes.
+- [ ] AI image adapters: `ICardImageProvider` adapters (OpenAI, Gemini/Imagen, Stability, FLUX, OpenAI-compatible) and `ICardTextAssistant` (Claude); encrypted keys; usage caps.
 - [ ] Admin Vue pages; tests with fake providers (no real API calls in CI).
 
 ## 2b. Packs and draw engine - #340 (Codex)
@@ -32,7 +36,7 @@
 - [ ] Hub: with the card-instance table, replace the no-op `IViewerCardRetirement` so account deletion retires owned instances, and add group membership endpoints (add/remove owned instances) with ownership checks and tests; add the viewer's collection and draw history to the JSON export.
 
 ## 3a. Pack-opening animation - #341 (Codex)
-- [ ] Shared stage timeline spec; Vue component; OBS overlay auto variant; reduced motion; skip; visual regression screenshots.
+- [ ] Shared stage timeline spec; Vue component; OBS overlay auto variant; reduced motion; skip; visual regression screenshots. Card faces follow the D6 display contract: original GIF playback, posters under reduced motion or `motion=static`, at most 2 animated at a time. [XDEP #341: 10-card ring reveal]
 
 ## 3b. Donate card-pack activity - #342 (Codex)
 - [ ] Site: activity type, 18+ declaration + legally reviewed consent on the donation form, Hub draw call with payment-reference idempotency and retry queue, OBS event and pending state.
@@ -42,7 +46,7 @@
 - [ ] Privacy policy update; concurrency and idempotency tests.
 
 ## 4a. Mobile app - #343 (Codex)
-- [ ] `apps/mobile` Expo project against the Hub API only: viewer sign-in, redeem with animation, collection grouped by streamer/set/rarity plus custom groups.
+- [ ] `apps/mobile` Expo project against the Hub API only: viewer sign-in, redeem with animation, collection grouped by streamer/set/rarity plus custom groups; animated card detail per D6 with static thumbnails, OS reduced motion and a static wallpaper poster. [XDEP #343: 10 cards per redemption]
 - [ ] Android phase-one capture protection (FLAG_SECURE) and wallpaper export at device resolution with viewer watermark; native iOS capture, wallpaper export and store behavior are deferred (D8).
 - [ ] CI job for lint/typecheck/unit tests; device smoke checklist for the owner.
 
