@@ -1,7 +1,7 @@
 # UX spec #339: card catalog, images, AI, publish to Hub (streamer admin)
 
 Sources: design.md D3, D6, D10, D11; specs/card-catalog; copy-deck.md; research-ux.md. Based on wave2-base `f30ca9f`.
-Revised 2026-12-05 for the owner-approved native card format (design D6, integrated draft of PR #370 and #369): 2:3 portrait (first batch 512×768; recommended 900×1350), original GIF bytes kept, static PNG/JPEG/WebP still supported, ZIP manifest import, rarity finishes. Where this conflicts with the earlier 3:4 crop and the static-only 10 MB rule, this version wins.
+Revised 2026-12-05 for the owner-approved native card format (design D6, integrated draft of PR #370 and #369): 2:3 portrait (first batch 512×768; interim recommended 900×1350; Derek's confirmed 900×1200 and first-batch 8/6/4/2 conflict with the delivered 2:3 artwork and 5/5/5/5, pending Derek's decision per design D6), original GIF bytes kept, static PNG/JPEG/WebP still supported, ZIP manifest import, rarity finishes. Where this conflicts with the earlier 3:4 crop and the static-only 10 MB rule, this version wins.
 Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法務確認]. **[XDEP]** = depends on the 10-cards-per-pack decision owned by #340/#341/#342/#343/#362; it is not decided here.
 
 ## 0. Conventions (reuse what exists, no new design system)
@@ -81,11 +81,11 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 ## A3. Image upload (card editor, 「上傳」 tab)
 
 - Picker: `input type="file" accept="image/png,image/jpeg,image/webp,image/gif"`. The server detects the type from the file signature. Limits and error keys follow design D6 and copy-deck §8: `catalog.image.tooLarge` 「圖片超過 {maxMb} MB，請壓縮後再上傳。」 (maxMb = 10 for static images, 30 for GIF), `catalog.image.badType` 「只支援 PNG、JPEG、WebP、GIF。」, plus the `catalog.media.*` errors for frames, size, aspect, loop, decoded pixels and corrupt files. The client checks the size and type first. The server repeats every check.
-- **GIF (static or animated):** recommended 900×1350 with 8–16 frames; the limits are 1200×1800, 300 frames, 30 MiB and 67,108,864 cumulative frame pixels (D6). There is no crop dialog. The dialog shows the original at 2:3 with its animation and a summary line `catalog.media.summary` 「GIF・{width}×{height}・{frames} 幀・{loop}・{size}」. The file is stored byte for byte. Rotating, cropping or resizing a GIF is not offered.
+- **GIF (static or animated):** interim recommendation 900×1350 with 8–16 frames (final size pending an owner decision, D6); the limits are 1200×1800, 300 frames, 30 MiB and 67,108,864 cumulative frame pixels (D6). There is no crop dialog. The dialog shows the original at 2:3 with its animation and a summary line `catalog.media.summary` 「GIF・{width}×{height}・{frames} 幀・{loop}・{size}」. The file is stored byte for byte. Rotating, cropping or resizing a GIF is not offered.
 - **PNG / JPEG / WebP (static):** the dialog offers 「保留原圖（留白顯示）」 (default) or 「裁切為 2:3」 (drag to pan, zoom slider, keyboard arrows to pan). A 「預覽」 toggle shows the 2:3 frame with the rarity border and finish. If the source is under 512×768 px, warn `catalog.image.lowRes` 「圖片解析度偏低，卡面可能模糊。」 (warning only).
 - **Rights confirmation (required):** checkbox `catalog.image.rightsConfirm` 「我確認擁有此圖片的著作權或已取得授權，可用於卡牌並供觀眾收藏與交換。」 **[LEGAL]**. 「上傳」 stays disabled until it is checked. The confirmation is stored with the asset (who and when).
 - Actions: primary 「確認並上傳」 (busy text 「上傳中…」), secondary 「取消」.
-- Legacy 3:4 slots (anything still sized 3:4, for example 900×1200) show the 2:3 card with `contain` and empty side margins. They never crop. 900×1200 is never required as artwork.
+- Legacy 3:4 slots (anything still sized 3:4, for example 900×1200) show the 2:3 card with `contain` and empty side margins. They never crop. Until Derek decides (D6), 900×1200 is treated as a letterbox container proposal, not as a required artwork size.
 
 **Acceptance.**
 - [ ] An 11 MB PNG and a 31,457,281-byte GIF are each rejected client-side with `catalog.image.tooLarge` and server-side with a typed error. A 20 MB GIF within the other limits is accepted.
@@ -110,7 +110,7 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 - Errors per item use `catalog.import.*` (copy-deck §8). An existing number with different content is never overwritten.
 
 **Acceptance.**
-- [ ] A ZIP of the 2026-12-05 v2 handoff (20 GIFs) previews 20 新增 with no errors and ignored-entry warnings only. After 建立草稿, `{SETCODE}-001…020` exist as drafts with the actual composition 5 each of 普/閃/金/鑽, and each stored GIF is byte-identical (same SHA-256) to its ZIP entry. The 8/6/4/2 figure from the parallel draft is not applied.
+- [ ] A ZIP of the 2026-12-05 v2 handoff (20 GIFs) previews 20 新增 with no errors and ignored-entry warnings only. After 建立草稿, `{SETCODE}-001…020` exist as drafts with the actual composition 5 each of 普/閃/金/鑽, and each stored GIF is byte-identical (same SHA-256) to its ZIP entry. Derek's confirmed 8/6/4/2 target conflicts with this delivered batch: the import keeps 5/5/5/5, does not re-label anything, and is not blocked, pending Derek's decision.
 - [ ] Running the same import again shows 20 未變更 and creates nothing.
 - [ ] Each of these is reported on its own row with the correct error, and the other items stay importable: a changed GIF under an existing number, a missing file, a frame count that differs from the manifest, an `original_file` hash mismatch, a `../` path, a duplicate number, and the number of a deleted card.
 - [ ] An unmapped rarity label blocks only its items until it is mapped.

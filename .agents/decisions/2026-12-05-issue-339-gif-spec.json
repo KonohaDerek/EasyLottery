@@ -42,5 +42,16 @@
     "recommended": "900x1350, 8-16 frames (within all limits: up to 55 frames per file; 50 cards x 16 frames fits the batch budget). 900x1200 is only a 3:4 letterbox container.",
     "first_batch": "Actual delivered composition 普/閃/金/鑽 = 5/5/5/5. 8/6/4/2 from #369 is recorded only as an unconfirmed future-batch target, not artwork and not draw odds; no regeneration or relabelling.",
     "evidence_policy": "Repository evidence keeps aggregate results only: no private NAS absolute paths and no per-asset hashes. The earlier commit 57c8427 is not rewritten."
+  },
+  "revision_3": {
+    "trigger": "Codex t13z round 2 REQUEST_CHANGES on 48d38d5 (OpenSpec 52/52 and 3 CI checks passed)",
+    "owner_inputs_in_conflict": {
+      "confirmed_by_derek_separate_conversation": "900x1200 recommended size; first batch N/R/UR/SCR = 8/6/4/2; keep existing artwork",
+      "delivered_artwork": "20 GIFs, native 512x768 (2:3), 5/5/5/5",
+      "status": "conflict pending Derek's decision; not 'unconfirmed'"
+    },
+    "interim_rule": "Keep all original assets unchanged; no regeneration, renumbering or relabelling; 900x1200 is a letterbox container proposal; 8/6/4/2 is a confirmed target that conflicts with the current artwork and is not draw odds; interim recommended size 900x1350.",
+    "ten_card_xdep": "card-packs and card-pack-donate-redemption one-card wording marked superseded; #340/#342 own transaction details; no odds/supply/duplicate policy decided.",
+    "history": "Commit 57c8427 still contains a private NAS absolute path and non-secret per-asset content hashes; current tree is clean; no force push or history deletion. A clean replacement branch is only proposed, not executed."
   }
 }

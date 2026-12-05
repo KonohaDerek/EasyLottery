@@ -4,7 +4,8 @@
 - Worktree: `.worktree/issue-339-gif-spec`; branch `claude/issue-339-gif-spec`. The dirty main checkout, other worktrees and PR #369 were not touched.
 - Scope: OpenSpec `streamer-card-shop` documents only. No application code, no assets generated or changed.
 - Route and decisions: `.agents/decisions/2026-12-05-issue-339-gif-spec.json`.
-- Evidence policy (round 2): this file keeps aggregate results only. Private NAS absolute paths and per-asset hashes are kept outside the repository. Git history is not rewritten.
+- Evidence policy (round 2+): this file keeps aggregate results only. Private NAS absolute paths and per-asset hashes are kept outside the repository. Git history is not rewritten, so the round-1 commit `57c842764a9ca20e58a4bd4cc6858c8d7e36f3f1` still contains a private NAS absolute path and non-secret per-asset content hashes. They are not fully removed from the repository history. The current tree contains neither.
+- Round 3: Derek confirmed 900×1200 and first-batch 8/6/4/2 in a separate conversation (and asked that the artwork be kept). This conflicts with the delivered 512×768 2:3 artwork at 5/5/5/5 and is pending Derek's decision. All original assets are kept unchanged (design D6).
 
 ## Reference handoff (NAS, read-only, not committed)
 
@@ -25,7 +26,7 @@ Command: a read-only, pure-Python GIF structure parser run with `python3 -I` out
 | Frames / loop | 1–300 frames, ≤ 10 s | 8 frames, 1010 ms: 20/20 pass |
 | (B) Frame pixels per file | ≤ 67,108,864 | 3,145,728: 20/20 pass |
 | (C) Streaming working memory per decode | ≤ 33,554,432 bytes | 4,718,592 (3 × 512 × 768 × 4): 20/20 pass |
-| Batch cards | ≤ 50 | 20 |
+| Batch cards | ≤ 50 | 20 (delivered 5/5/5/5; Derek's confirmed target 8/6/4/2 conflicts, pending decision) |
 | (A) Batch bytes | ≤ 1,610,612,736 expanded | GIFs 40,505,247; whole handoff 120,540,141 |
 | (B) Batch frame pixels | ≤ 1,073,741,824 | 62,914,560 |
 
