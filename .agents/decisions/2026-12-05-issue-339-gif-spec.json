@@ -11,7 +11,9 @@
   },
   "scope": "Specification documents only: no implementation, no asset generation or rewriting, no merge, no deployment. NAS assets read-only and not committed.",
   "decisions": {
-    "native_format": "2:3 portrait; GIF stored and published byte-for-byte with content_sha256; static PNG/JPEG/WebP still accepted (optional 2:3 crop); legacy 3:4 slots letterbox, never crop.",
+    "native_format": "2:3 portrait is kept for now (delivered first batch 512x768); GIF stored and published byte-for-byte with content_sha256; static PNG/JPEG/WebP still accepted (optional 2:3 crop); legacy 3:4 slots letterbox, never crop. Final native ratio pending Derek's decision (see first_batch).",
+    "recommended_size": "Derek confirmed 900x1200 in a separate conversation; it conflicts with the delivered 2:3 artwork. Pending Derek's decision. Interim: 900x1200 is a letterbox-container proposal, and the technical recommendation is 900x1350 with 8-16 frames (within all limits).",
+    "first_batch": "Derek confirmed N/R/UR/SCR (普/閃/金/鑽) = 8/6/4/2 in a separate conversation and asked to keep the artwork. The delivered artwork is 20 GIFs at 5/5/5/5. Confirmed target in conflict with the actual assets, pending Derek's decision. Interim: keep all originals and their 5/5/5/5 labels unchanged (no regeneration, renumbering or relabelling); 8/6/4/2 is not draw odds.",
     "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
     "import": "ZIP with NAS-v2 manifest, staged resumable upload, per-item report, idempotent per (tenant, set, number, content hash), conflicts never overwrite, atomic draft creation, drafts only.",
     "finish": "Rarity finish enum none/holo/gold_holo/diamond, seeded 普/閃/金/鑽, custom tiers allowed; GIFs get no extra overlay."
@@ -39,9 +41,10 @@
       "static PNG/JPEG/WebP compatibility"
     ],
     "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
-    "recommended": "900x1350, 8-16 frames (within all limits: up to 55 frames per file; 50 cards x 16 frames fits the batch budget). 900x1200 is only a 3:4 letterbox container.",
-    "first_batch": "Actual delivered composition 普/閃/金/鑽 = 5/5/5/5. 8/6/4/2 from #369 is recorded only as an unconfirmed future-batch target, not artwork and not draw odds; no regeneration or relabelling.",
-    "evidence_policy": "Repository evidence keeps aggregate results only: no private NAS absolute paths and no per-asset hashes. The earlier commit 57c8427 is not rewritten."
+    "evidence_policy": "Repository evidence keeps aggregate results only: no private NAS absolute paths and no per-asset hashes. The earlier commit 57c8427 is not rewritten.",
+    "historical_snapshot_note": "The two fields below are the round-2 (48d38d5) wording, kept for history only. revision_3 and the canonical decisions.recommended_size / decisions.first_batch supersede them.",
+    "recommended_round2_superseded": "900x1350, 8-16 frames (within all limits: up to 55 frames per file; 50 cards x 16 frames fits the batch budget). 900x1200 is only a 3:4 letterbox container.",
+    "first_batch_round2_superseded": "Actual delivered composition 普/閃/金/鑽 = 5/5/5/5. 8/6/4/2 from #369 is recorded only as an unconfirmed future-batch target, not artwork and not draw odds; no regeneration or relabelling."
   },
   "revision_3": {
     "trigger": "Codex t13z round 2 REQUEST_CHANGES on 48d38d5 (OpenSpec 52/52 and 3 CI checks passed)",
