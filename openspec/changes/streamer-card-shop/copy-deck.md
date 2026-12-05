@@ -332,3 +332,18 @@
 - App 正式名稱（目前暫用「EasyLottery Card App」）、商店連結、客服信箱 `{supportEmail}`。
 - 兌換碼效期為 90 天，文案以 `{expiryDays}` 參數化；寄送、兌換與刪除期限依 D5 執行。
 - 已決定（產品主管，2026-11-14）：保留 `app.redeem.error.void`。兌換碼為 120 bits 隨機值，無法列舉，揭露「曾存在」沒有安全風險，而提示捐贈者查看新信件可以減少客服負擔。
+
+
+## #339 GIF / ZIP import (2026-12-05)
+
+| Key | zh-TW |
+|---|---|
+| catalog.image.badType | 支援 PNG、JPEG、WebP、GIF。 |
+| catalog.image.tooLargeGif | GIF 超過 30 MiB，請壓縮後再上傳。 |
+| catalog.image.invalidAnimation | GIF 無法讀取或超過動畫限制。 |
+| catalog.image.staticFallback | 暫時以靜態卡面顯示。 |
+| catalog.import.title | 批次匯入卡牌 |
+| catalog.import.invalid | 驗證失敗，未建立任何草稿。 |
+| catalog.import.conflict | 批次識別碼已存在，但素材內容不同。 |
+| catalog.import.confirm | 建立草稿 |
+| catalog.import.success | 已建立卡牌草稿，請驗收後再發布。 |

@@ -43,3 +43,11 @@ The Hub MUST expose a draw API for linked sites that is idempotent per tenant an
 #### Scenario: Retried draw request
 - **WHEN** a site sends the same draw request twice with the same payment reference
 - **THEN** the Hub returns the same drawn card and issues only one redemption code
+
+
+### Requirement: Versioned card media publication
+The Hub MUST publish original, display and thumbnail assets with tenant-scoped versioned identifiers and metadata (media type, dimensions, animation flag, frame count, duration, loop count, size, checksum, effect mode). Stage and verify all objects before atomically switching catalog version; on failure keep previous snapshot and clean staged objects. Existing static references remain readable; cache keys include asset version. Preserve serial, rarity and ownership on image updates. Never expose NAS paths; apply existing tenant access, retention and deletion rules.
+
+#### Scenario: Media publication fails
+- **WHEN** any staged media object is missing or fails validation
+- **THEN** the previous catalog remains active and incomplete assets are not exposed

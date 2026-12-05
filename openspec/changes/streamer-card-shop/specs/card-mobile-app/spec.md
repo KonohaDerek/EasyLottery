@@ -28,3 +28,15 @@ The phase-one store release MUST target Android and MUST block screenshots and r
 #### Scenario: Android sets wallpaper
 - **WHEN** the viewer chooses "set as wallpaper"
 - **THEN** Android saves the watermarked image and lets the viewer set it as the home or lock screen
+
+
+### Requirement: Animated card media compatibility
+Clients MUST support GIF playback and static fallback. Lists, shop, collection and ring of ten face-down cards use static thumbnails/card backs; card detail and revealed cards play GIF only when visible, with bounded concurrent playback and cancellation on navigation/background. On reduced motion, decoder failure or network failure use static thumbnail then placeholder. Embedded effects are not duplicated. Android phase one and iOS Safari web are acceptance targets; native iOS remains deferred. Android wallpaper export uses a static composited frame rendered at device resolution with existing viewer watermark; no animated wallpaper. Capture protection stays unchanged. #340/#341/#342 own the ten-card transaction and scissors/ring/reveal/collection workflow; no client-side draw or partial ownership.
+
+#### Scenario: Animated card is revealed
+- **WHEN** a viewer opens a revealed GIF card
+- **THEN** the animation plays without duplicate embedded effects and the list retains static thumbnails
+
+#### Scenario: Playback unavailable or reduced motion
+- **WHEN** animation is disabled or cannot load
+- **THEN** static thumbnail or placeholder is displayed without changing ownership

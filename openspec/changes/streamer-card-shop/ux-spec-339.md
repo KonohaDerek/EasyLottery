@@ -17,13 +17,14 @@ Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法�
 
 **Purpose.** Define the rarity tiers that cards and pack odds use.
 **Layout.** Heading (`catalog.rarity.title` 稀有度, lead `catalog.rarity.lead` 「稀有度決定卡牌外框顏色與卡包機率分組。已發布卡牌使用中的稀有度不能刪除。」) → one card holding an ordered list (one row per tier) → 「新增稀有度」 → save bar.
-**Seed.** The first visit with no rows seeds N 灰 #9E9E9E, R 藍 #2196F3, SR 紫 #9C27B0, SSR 金 #FFB300, UR 彩/紅 #E53935. The streamer can edit all of them.
+**Seed.** New empty catalogs seed N (普, none, #9E9E9E), R (閃, holo, #60A5FA), UR (金, gold, #FFB300), SCR (鑽, diamond, #A78BFA), in that order. Existing configurations and published assignments are not migrated or remapped. Custom tiers remain supported. Effects: matte/no foil, holographic reflection, gold lettering/frame plus holo, and diagonal/grid/diamond sparkle respectively. `effectMode` is `none`, `embedded` or `overlay`; embedded animation never receives a second foil overlay. Normal cards may animate without foil.
 
 | Field | Label key / zh-TW | Validation |
 |---|---|---|
 | code | `catalog.rarity.code` 代碼 | 1–8 chars `[A-Z0-9]`, unique (case-insensitive). Read-only once a published card uses it. |
 | name | `catalog.rarity.name` 顯示名稱 | 1–20 chars, unique |
 | color | `catalog.rarity.color` 顏色 | hex `#RRGGBB` via `input type="color"` + text. Show a contrast warning (not a block) when the contrast vs white is under 3:1. |
+| effect | `catalog.rarity.effect` 視覺效果 | none / holo / gold / diamond; existing tiers keep their prior appearance. |
 | sort | `catalog.rarity.sort` 排序 | Up/down buttons (keyboard accessible), no drag-only. Low to high rarity. Controls odds-table order everywhere. |
 
 - Limits: 1–10 tiers. Delete is disabled with tooltip `catalog.rarity.inUse` 「已有卡牌使用此稀有度，無法刪除。」 when any card (draft or published) references the tier.
@@ -32,7 +33,7 @@ Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法�
 - Actions: primary 「儲存」. Secondary 「新增稀有度」, 「還原預設」 (only when no tier is in use).
 
 **Acceptance.**
-- [ ] The first visit with an empty table shows the 5 default tiers in N<R<SR<SSR<UR order.
+- [ ] The first visit with an empty table shows N<R<UR<SCR order; existing tiers are preserved.
 - [ ] Saving two tiers with the same code or name fails with an inline error on the duplicate row.
 - [ ] The delete control is disabled for a tier referenced by any card. The API also rejects such a delete.
 - [ ] Reordering changes the order in the card editor's rarity select and in the pack odds table (#340).
@@ -53,7 +54,7 @@ Set fields:
 | description | `catalog.set.description` 說明 | 0–200 chars |
 | tradable | `catalog.set.tradable` 允許觀眾交換 | Checkbox, default on (D9). Hint: 交換功能於 App 上線後生效。 |
 
-**Set detail layout.** Set fields card → card grid (3:4 thumbnails, rarity-colored border, serial, name, draft/published chip) with filters 稀有度 / 狀態 → 「新增卡牌」.
+**Set detail layout.** Set fields card → card grid (3:4 thumbnails, rarity-colored border, serial, name, draft/published chip) with filters 稀有度 / 狀態 → 「新增卡牌」 / 「批次匯入卡牌」 (A7).
 
 Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and stacked on mobile. Left: fields. Right: live card preview (3:4, rarity frame color, name, serial).
 
@@ -75,17 +76,18 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 - [ ] A published card shows 「停止發行」 and no 「刪除」.
 - [ ] The preview frame color updates live when the rarity changes.
 
-## A3. Image upload + 3:4 crop (card editor, 「上傳」 tab)
+## A3. Image upload, animation and 3:4 crop (card editor, 「上傳」 tab)
 
-- Picker: `input type="file" accept="image/png,image/jpeg,image/webp"`, max 10 MB (reuses OBS asset storage, D6). Errors: `catalog.image.tooLarge` 「圖片超過 10 MB，請壓縮後再上傳。」, `catalog.image.badType` 「只支援 PNG、JPEG、WebP。」
+- Picker: `input type="file" accept="image/png,image/jpeg,image/webp,image/gif"`. Static PNG/JPEG/WebP retain the existing 10 MB limit and 3:4 crop. GIF is supported up to 30 MiB (31,457,280 bytes), recommended 900×1200, low-resolution warning below 600×800, maximum decoded canvas 1800×2400, 300 frames and 10 seconds per cycle; enforce bounded cumulative decoded pixels/memory and processing time. Preserve the original bytes and the rendered animation's frame order, timing, transparency, disposal and loop metadata. A crop applies identically to every composited frame; never silently flatten GIF. Generate a static 300×400 WebP thumbnail from the first composited frame. Reject malformed, unsupported or over-limit media with typed errors. Existing static assets remain readable.
 - Crop dialog (`v-dialog`): fixed 3:4 frame, drag to pan, zoom slider, keyboard arrows to pan. A 「預覽」 toggle shows the frame with the rarity border. If the source is under 600×800 px, warn `catalog.image.lowRes` 「圖片解析度偏低，卡面可能模糊。」 (warning only).
 - **Rights confirmation (required):** checkbox `catalog.image.rightsConfirm` 「我確認擁有此圖片的著作權或已取得授權，可用於卡牌並供觀眾收藏與交換。」 **[LEGAL]**. 「上傳」 stays disabled until it is checked. The confirmation is stored with the asset (who and when).
 - Actions: primary 「確認裁切並上傳」 (busy text 「上傳中…」), secondary 「取消」.
 
 **Acceptance.**
-- [ ] An 11 MB file or a GIF is rejected client-side with the message above and server-side with a typed error.
+- [ ] Static 11 MB files and GIFs larger than 30 MiB are rejected; valid GIFs are accepted.
 - [ ] Upload cannot be submitted while the rights checkbox is unchecked. The stored asset records the confirmation timestamp.
-- [ ] The saved image is exactly 3:4 and a thumbnail exists.
+- [ ] The saved image is exactly 3:4 and a static thumbnail exists; original GIF checksum, frame count, timing, transparency and loop behavior survive upload and crop.
+- [ ] Invalid/over-limit GIFs fail without creating an asset; reduced motion uses thumbnail.
 
 ## A4. AI generation panel (card editor, 「AI 生成」 tab)
 
@@ -157,3 +159,23 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 - [ ] A Hub-unreachable failure writes a 「失敗」 log row, the Hub stays at the previous version, and the status chip shows 無法連線 (not 憑證失效).
 - [ ] A card without an image blocks publish and its validation item links to that card.
 - [ ] After success, set codes, serials and rarities of the published items are read-only in A1/A2.
+
+
+## A7. 批次匯入卡牌
+
+The first delivery is 20 existing 蝕引魂人 GIFs, N/R/UR/SCR = 8/6/4/2; this is asset composition, not draw odds. Preserve existing files; report discrepancies without regenerating or relabeling them. NAS handoff root `EasyLotter/卡包設計/蝕引魂人/20261205/`: `manifest.json`, `cards/`, `thumbnails/`, `preview/contact-sheet.png`, `validation-report.json`. NAS is a private review/backup source, not a public origin. Import via ZIP (manifest optional for generic manual batches), no server NAS mount in this phase. Maximum 50 cards and 1.5 GiB expanded payload per batch; bounded streaming, archive validation and per-file limits. Require rights confirmation, preview and complete validation before atomically creating drafts. Retry by tenant + batchId + assetKey with SHA-256 verification; unchanged replay is a no-op, conflicting replay is rejected. Never overwrite published cards, consume AI quota, or publish automatically. Manifest v1 requires batchId, character, setCode, setName, cardCount, aspectRatio, and cards with unique assetKey, name, description, rarityCode, effectType, effectMode, source, relative file, mediaType, width, height, animated, sha256; optional thumbnail path and hash. Reject missing files, duplicate keys, count/hash/type mismatch and unsafe archive entries. Server computes authoritative media metadata and serials; manifests cannot set ownership or published status. A failed batch leaves no visible drafts or orphaned staged assets.
+
+UI: ZIP picker → validation summary and per-card thumbnail/animated preview → editable draft metadata → rights confirmation → 「建立草稿」. Show row-specific errors, count and progress; invalid batches cannot commit. Reuse existing A2 serial and rights rules.
+
+**Acceptance.**
+- [ ] Import all 20 verified assets in correct 8/6/4/2 tiers with no AI generation.
+- [ ] Missing file, bad hash, invalid rarity or duplicate key blocks entire batch; retry creates no duplicates.
+- [ ] Existing published cards remain unchanged; import does not publish.
+
+## A8. Hub and client media behavior
+
+Publish original, display and thumbnail assets with tenant-scoped versioned identifiers and metadata (media type, dimensions, animation flag, frame count, duration, loop count, size, checksum, effect mode). Stage and verify all objects before atomically switching catalog version; on failure keep previous snapshot and clean staged objects. Existing static references remain readable; cache keys include asset version. Preserve serial, rarity and ownership on image updates. Never expose NAS paths; apply existing tenant access, retention and deletion rules.
+
+Lists, shop, collection and ring of ten face-down cards use static thumbnails/card backs; card detail and revealed cards play GIF only when visible, with bounded concurrent playback and cancellation on navigation/background. On reduced motion, decoder failure or network failure use static thumbnail then placeholder. Embedded effects are not duplicated. Android phase one and iOS Safari web are acceptance targets; native iOS remains deferred. Android wallpaper export uses a static composited frame rendered at device resolution with existing viewer watermark; no animated wallpaper. Capture protection stays unchanged. #340/#341/#342 own the ten-card transaction and scissors/ring/reveal/collection workflow; no client-side draw or partial ownership.
+
+- [ ] Failed upload/publish retains previous catalog; static and dynamic cards render on Web, OBS and Android; iOS Safari fallback works.

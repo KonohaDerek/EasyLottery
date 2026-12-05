@@ -12,3 +12,11 @@
 - Delivery: existing PR https://github.com/KonohaDerek/EasyLottery/pull/335; fast-forward push only after verification. No merge/release/deploy. Main branch protection baseline remains unmet; #334 exception does not apply.
 - Flags at historical snapshot: `verification_complete: false`, `branch_pushed: false`, `pull_request_created: true` (existing PR).
 - Next: finish local E2E; freeze candidate; request actual independent Codex and Claude reviews of identical full SHA; fast-forward push existing PR branch and verify new CI. Five candidate rounds maximum.
+
+
+## #339 specification-only delivery (2026-12-05)
+- Status: Needs Review; independent branch `codex/339-gif-card-spec-20261205`, PR #369. Historical work state above preserved.
+- verification_complete: true (document readback only; runtime/CLI not run)
+- branch_pushed: true
+- pull_request_created: true
+- No merge, deployment, NAS changes or image generation.
