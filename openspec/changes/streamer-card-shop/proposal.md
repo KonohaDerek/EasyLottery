@@ -7,8 +7,8 @@ Streamers want a personal shop whose first product type is a collectible card pa
 ## What Changes
 
 - Add a shop product model whose first product type is `card_pack`; other product types are reserved but not implemented.
-- Add card sets and cards with a unique serial number, a configurable rarity, and an image that is uploaded or AI-generated.
-- Add card packs with a streamer-defined cover, published odds, optional supply limit, and a one-card-per-pack draw that uses a cryptographic RNG and records an auditable draw.
+- Add card sets and cards with a unique serial number, a configurable rarity, and an image that is uploaded or AI-generated, including preserved GIF animation, static thumbnails, four default rarity effects and ZIP manifest import. First delivery: 20 existing 蝕引魂人 cards (8/6/4/2), no regeneration.
+- Add card packs with a streamer-defined cover, published odds, optional supply limit, and a one-card-per-pack draw (legacy baseline, superseded by the owner’s 2026-12-05 ten-card decision; transaction specification changes are tracked in #340/#342) that uses a cryptographic RNG and records an auditable draw.
 - Add a Donate activity type "card pack": an eligible paid donation with a consented email draws one card, plays a pack-opening OBS animation, and emails a single-use redemption code.
 - Add a central **Card Hub** service (owner decision) that holds viewer accounts, the published catalog, draws, card ownership, redemption codes, viewer groups and cross-streamer trades; streamer sites link to it with client credentials.
 - Add a React Native (Expo) mobile app: sign in, redeem codes with the pack-opening animation, browse a grouped collection, export wallpapers, and apply capture protection.
