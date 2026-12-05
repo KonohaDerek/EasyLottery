@@ -42,7 +42,7 @@ A card image MUST be a static PNG, JPEG or WebP, or a static or animated GIF, an
 - A static image MUST stay within 10 MiB, 64–4096 px per side, 16,777,216 pixels and 64 MiB of working memory, as before.
 - A GIF MUST be 2:3 portrait with a logical-screen width of 256–1200 px (at most 1200×1800), at most 30 MiB (31,457,280 bytes), 1–300 frames, at most 10 s per loop, at most 67,108,864 cumulative frame pixels, and at most 32 MiB of streaming working memory.
 - Every GIF MUST be stored and published as its original bytes, without cropping, resizing, flattening or re-encoding, and MUST be identified by the server-computed SHA-256 of those bytes.
-- The interim recommended size 900×1350 at 8–16 frames MUST be within every limit. The final recommended size is pending an owner decision (design D6).
+- The recommended size 900×1350 at 8–16 frames (owner decision 2026-12-05) MUST be within every limit. 900×1200 is only a 3:4 letterbox display container.
 - The server MUST check the declared dimensions and frame count before it allocates decode buffers.
 - Every violation MUST return a typed error, and nothing may be stored.
 
@@ -127,7 +127,7 @@ The admin MUST be able to import cards into one set from a ZIP whose root holds 
 - Drafts MUST be created atomically, only after confirmation.
 - Import MUST be idempotent per (tenant, set, number, content hash). It MUST NOT overwrite a card whose content differs, and MUST NOT modify published cards.
 - A batch MUST stay within 50 cards, 1,000 entries, a 1.5 GiB expanded payload and 1,073,741,824 cumulative frame pixels, with at most 2 concurrent decodes.
-- Each delivered card MUST keep the rarity its manifest states, without re-labelling or regenerating. A confirmed composition target that differs from the delivered artwork (the first batch's 8/6/4/2 against 5/5/5/5, pending an owner decision) MUST NOT change imported labels, MUST NOT block the import, and MUST NOT be used as draw odds.
+- Each delivered card MUST keep the rarity its manifest states, without re-labelling or regenerating. The first batch MUST stay 5/5/5/5 as delivered. A batch composition target, such as 8/6/4/2 for the next 20-card batch, MUST NOT change imported labels, MUST NOT be enforced by the importer, and MUST NOT be used as draw odds.
 
 #### Scenario: Reference batch imports
 - **WHEN** the admin imports a ZIP of the 2026-12-05 v2 handoff (20 GIFs) into set `SOUL`

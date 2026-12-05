@@ -339,7 +339,7 @@
 | `catalog.media.animatedChip` | 動態 |
 | `catalog.media.animatedStaticFormat` | 不支援動態 PNG 或動態 WebP，動態卡面請使用 GIF。 |
 | `catalog.media.tooManyFrames` | GIF 最多 {maxFrames} 幀，這個檔案有 {frames} 幀。 |
-| `catalog.media.recommended` | 建議尺寸 900×1350（2:3），8–16 幀。〔暫定：實況主已確認 900×1200，但與現有 2:3 素材衝突，待決策，見 design D6〕 |
+| `catalog.media.recommended` | 建議尺寸 900×1350（2:3），8–16 幀。〔已定案 2026-12-05：900×1200 僅作 3:4 留白展示容器，見 design D6〕 |
 | `catalog.media.dimensions` | 圖片尺寸不符：GIF 寬度需介於 {minWidth}–{maxWidth} px；靜態圖每邊需介於 {minSide}–{maxSide} px。 |
 | `catalog.media.aspect` | GIF 卡面需為 2:3 直式比例（例如 512×768），這個檔案是 {width}×{height}。 |
 | `catalog.media.decodedPixels` | 動畫總像素（寬 × 高 × 幀數）超過上限，請降低尺寸或幀數。 |

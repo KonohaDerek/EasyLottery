@@ -6,6 +6,7 @@
 - Route and decisions: `.agents/decisions/2026-12-05-issue-339-gif-spec.json`.
 - Evidence policy (round 2+): this file keeps aggregate results only. Private NAS absolute paths and per-asset hashes are kept outside the repository. Git history is not rewritten, so the round-1 commit `57c842764a9ca20e58a4bd4cc6858c8d7e36f3f1` still contains a private NAS absolute path and non-secret per-asset content hashes. They are not fully removed from the repository history. The current tree contains neither.
 - Round 3: Derek confirmed 900×1200 and first-batch 8/6/4/2 in a separate conversation (and asked that the artwork be kept). This conflicts with the delivered 512×768 2:3 artwork at 5/5/5/5 and is pending Derek's decision. All original assets are kept unchanged (design D6).
+- Round 5: Derek approved (2026-12-05 17:00 Taipei): the first 20 delivered GIFs stay 5/5/5/5; the next 20-card batch is 8/6/4/2 (composition, not odds); new faces are 900×1350 native 2:3; 900×1200 is only a 3:4 letterbox container. The conflict is resolved and the design records it as final.
 
 ## Reference handoff (NAS, read-only, not committed)
 
@@ -26,7 +27,7 @@ Command: a read-only, pure-Python GIF structure parser run with `python3 -I` out
 | Frames / loop | 1–300 frames, ≤ 10 s | 8 frames, 1010 ms: 20/20 pass |
 | (B) Frame pixels per file | ≤ 67,108,864 | 3,145,728: 20/20 pass |
 | (C) Streaming working memory per decode | ≤ 33,554,432 bytes | 4,718,592 (3 × 512 × 768 × 4): 20/20 pass |
-| Batch cards | ≤ 50 | 20 (delivered 5/5/5/5; Derek's confirmed target 8/6/4/2 conflicts, pending decision) |
+| Batch cards | ≤ 50 | 20 (delivered 5/5/5/5, kept as is; 8/6/4/2 applies to the next batch) |
 | (A) Batch bytes | ≤ 1,610,612,736 expanded | GIFs 40,505,247; whole handoff 120,540,141 |
 | (B) Batch frame pixels | ≤ 1,073,741,824 | 62,914,560 |
 

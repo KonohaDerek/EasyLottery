@@ -48,24 +48,18 @@ The Hub's `RandomNumberGenerator` (crypto RNG) selects a rarity by published wei
 
 ### D6. Images, animated card media, ZIP import and AI generation (owner decision 2026-12-05)
 
-The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". This section is the integrated draft of PR #370 and the parallel draft in PR #369 (round 3). Reference batch: the NAS handoff `卡包設計/蝕引魂人/2026-12-05_v2` (manifest v2, 20 GIFs). NAS is a private review and backup source. It is never a public origin, the server does not mount it, and its paths never appear in the product, logs or repository evidence.
+The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". This section is the integrated draft of PR #370 and the parallel draft in PR #369, with the owner decisions of 2026-12-05 17:00 Taipei. Reference batch: the NAS handoff `卡包設計/蝕引魂人/2026-12-05_v2` (manifest v2, 20 GIFs). NAS is a private review and backup source. It is never a public origin, the server does not mount it, and its paths never appear in the product, logs or repository evidence.
 
 **Native format.** A card face is 2:3 portrait.
 - The real first batch is 512×768: GIF89a, 8 frames, infinite loop, 120–130 ms frame delays (about 1 s per loop), partial-frame updates with disposal 1, 1.72–2.22 MB per file. The artwork already contains the card frame, name and number.
-- Recommended size for new artwork: **pending owner decision** (see "Open owner decision: first batch" below). Until Derek decides, this spec uses 2:3 900×1350 with 8–16 frames as the technical proposal that fits every limit. 900×1200 is handled as a 3:4 letterbox container proposal, not as a required card-face size.
+- Recommended size for new artwork: **900×1350 (native 2:3) with 8–16 frames**. This is final: Derek approved it on 2026-12-05 at 17:00 Taipei. 900×1200 is only a 3:4 letterbox display container, never a card-face size; the GIF aspect rule therefore stays 2:3.
 - The platform never crops, re-encodes, resizes, flattens or regenerates a GIF card face. It keeps the original bytes and their frame order, timing, transparency, disposal and loop metadata.
 
-**Open owner decision: first batch (conflict, not yet resolved).** Two owner-level inputs conflict, and this spec does not pick a winner.
-- **Confirmed by Derek in a separate conversation (2026-12-05, recorded in Codex review t13z):** a 900×1200 recommended size and a first-batch composition of N/R/UR/SCR (普/閃/金/鑽) = 8/6/4/2. In the same decision Derek required that the existing artwork be kept.
-- **Delivered artwork (NAS v2 handoff):** 20 GIFs, native 512×768 (2:3), 普/閃/金/鑽 = 5/5/5/5, numbers 001–020.
-- These cannot both hold: 900×1200 is 3:4, and the files are 2:3. 8/6/4/2 does not match the delivered labels. Derek must decide, for example: (a) keep 5/5/5/5 for this batch and apply 8/6/4/2 to a future batch, (b) re-label or produce more artwork to reach 8/6/4/2, or (c) change the native ratio to 3:4.
-- **Interim rule until that decision:**
-  - Keep every original file unchanged. Do not regenerate, re-number or re-label anything.
-  - Import shows each delivered card with the rarity its manifest states.
-  - Treat 900×1200 as a letterbox container proposal.
-  - Record 8/6/4/2 as a confirmed target that conflicts with the current artwork. It is not a description of the delivered artwork, and it is not a draw weight: odds and supply belong to #340.
-  - The importer must not reject or rewrite the batch because its composition differs from 8/6/4/2.
-  - If Derek chooses 3:4 artwork, the GIF aspect rule in this section must be revised first. As written, it rejects a 900×1200 GIF.
+**Owner decision: batch composition and size (final, Derek 2026-12-05 17:00 Taipei, synced to #339).**
+- **First batch (delivered):** the 20 蝕引魂人 GIFs, native 512×768 (2:3), 普/閃/金/鑽 = 5/5/5/5, numbers 001–020, stay exactly as delivered. They are not regenerated, re-numbered or re-labelled.
+- **Next 20-card batch:** 普/閃/金/鑽 = 8/6/4/2. This is the artwork composition for that batch. It is not a draw probability; odds and supply belong to #340. The importer reads each card's rarity from its manifest and does not enforce or rewrite the composition.
+- **New card faces:** 900×1350 (2:3) recommended. 900×1200 is only a 3:4 letterbox display container.
+- History: an earlier note from a separate conversation recorded 900×1200 as the recommended size and 8/6/4/2 as the first-batch composition. That conflicted with the delivered 2:3 artwork at 5/5/5/5, so rounds 3–4 of PR #370 marked it pending. Derek's 17:00 approval resolves it as described above.
 
 **Accepted formats.** The type is detected from the file signature (magic bytes), not from the extension or the declared MIME type.
 
