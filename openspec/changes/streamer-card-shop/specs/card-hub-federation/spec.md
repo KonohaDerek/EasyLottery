@@ -27,7 +27,7 @@ The Card Hub MUST let a streamer register a tenant and link their EasyLottery si
 - **THEN** further site calls are rejected and the site admin shows the link as broken
 
 ### Requirement: Catalog publishing
-A linked site MUST publish card sets, cards, images and packs to its Hub tenant; published serial numbers and rarities MUST be immutable on the Hub. Published card media MUST be stored and served as the original bytes, identified by its content SHA-256, and MUST never be transcoded.
+A linked site MUST publish card sets, cards, images and packs to its Hub tenant; published serial numbers and rarities MUST be immutable on the Hub. Published card media MUST be stored and served as the original bytes, identified by its content SHA-256, and MUST never be transcoded. All media objects MUST be staged and verified before the catalog version switches atomically, and private source paths MUST never be exposed.
 
 #### Scenario: Publish a pack
 - **WHEN** the streamer publishes a valid pack
@@ -35,7 +35,11 @@ A linked site MUST publish card sets, cards, images and packs to its Hub tenant;
 
 #### Scenario: Published media keeps original bytes
 - **WHEN** the site publishes a card whose image is an animated GIF
-- **THEN** the Hub verifies the uploaded bytes against the card's `content_sha256`, rejects a mismatch, stores and serves the original bytes unchanged with that hash as a strong ETag, and stores the static poster and thumbnail alongside it
+- **THEN** the Hub verifies the uploaded bytes against the card's `content_sha256`, rejects a mismatch, stores and serves the original bytes unchanged with that hash as a strong ETag under a tenant-scoped versioned identifier, and stores the static poster and thumbnail alongside it
+
+#### Scenario: Media publication fails
+- **WHEN** any staged media object is missing or fails hash or format verification
+- **THEN** the previous catalog version stays active, no incomplete asset is exposed, and the staged objects are removed
 
 #### Scenario: Change a published card's rarity
 - **WHEN** the site attempts to change the rarity or serial of an already published card

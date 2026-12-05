@@ -328,7 +328,7 @@
 | Key | 文案 |
 | --- | --- |
 | `catalog.image.badType` | 只支援 PNG、JPEG、WebP、GIF。 |
-| `catalog.image.tooLarge` | 圖片超過 {maxMb} MB，請壓縮後再上傳。 |
+| `catalog.image.tooLarge` | 圖片超過 {maxMb} MB，請壓縮後再上傳。（靜態圖 10 MB、GIF 30 MB） |
 | `catalog.image.lowRes` | 圖片解析度偏低，卡面可能模糊。 |
 | `catalog.image.keepOriginal` | 保留原圖（留白顯示） |
 | `catalog.image.crop23` | 裁切為 2:3 |
@@ -339,9 +339,10 @@
 | `catalog.media.animatedChip` | 動態 |
 | `catalog.media.animatedStaticFormat` | 不支援動態 PNG 或動態 WebP，動態卡面請使用 GIF。 |
 | `catalog.media.tooManyFrames` | GIF 最多 {maxFrames} 幀，這個檔案有 {frames} 幀。 |
+| `catalog.media.recommended` | 建議尺寸 900×1350（2:3），8–16 幀。 |
 | `catalog.media.dimensions` | 圖片尺寸不符：GIF 寬度需介於 {minWidth}–{maxWidth} px；靜態圖每邊需介於 {minSide}–{maxSide} px。 |
 | `catalog.media.aspect` | GIF 卡面需為 2:3 直式比例（例如 512×768），這個檔案是 {width}×{height}。 |
-| `catalog.media.decodedPixels` | 圖片解碼後過大（尺寸 × 幀數超過上限），請降低尺寸或幀數。 |
+| `catalog.media.decodedPixels` | 動畫總像素（寬 × 高 × 幀數）超過上限，請降低尺寸或幀數。 |
 | `catalog.media.loopDuration` | GIF 一次循環最長 {maxSeconds} 秒。 |
 | `catalog.media.corrupt` | 檔案已損毀或格式不完整，請重新匯出後再上傳。 |
 | `catalog.rarity.finish` | 卡面效果 |
@@ -355,15 +356,16 @@
 
 | Key | 文案 |
 | --- | --- |
-| `catalog.import.title` | 從 manifest 匯入 |
-| `catalog.import.lead` | 選擇包含 manifest.json 的資料夾。匯入前會先檢查每張卡，確認後才建立草稿卡牌；已存在且內容不同的卡牌不會被覆蓋。 |
-| `catalog.import.chooseFolder` | 選擇資料夾 |
+| `catalog.import.title` | 從 ZIP 匯入 |
+| `catalog.import.lead` | 選擇根目錄含 manifest.json 的 ZIP 檔。匯入前會先檢查每張卡，確認後才一次建立草稿卡牌；已存在且內容不同的卡牌不會被覆蓋，已發布的卡牌不受影響。 |
+| `catalog.import.chooseZip` | 選擇 ZIP 檔 |
+| `catalog.import.uploading` | 正在上傳 {percent}% |
 | `catalog.import.check` | 檢查 |
 | `catalog.import.progress` | 正在檢查 {done}/{total} |
 | `catalog.import.mapRarity` | 「{label}」對應到哪個稀有度？ |
 | `catalog.import.summary` | 新增 {added}・未變更 {unchanged}・警告 {warnings}・錯誤 {errors} |
 | `catalog.import.onlyErrors` | 只看錯誤 |
-| `catalog.import.commit` | 匯入 {count} 張卡牌 |
+| `catalog.import.commit` | 建立 {count} 張草稿 |
 | `catalog.import.done` | 已匯入 {count} 張草稿卡牌，發布到 Hub 後觀眾才看得到。 |
 | `catalog.import.failed` | 匯入失敗，沒有建立任何卡牌，請稍後再試。 |
 | `catalog.import.status.added` | 新增 |
@@ -375,7 +377,8 @@
 | `catalog.import.manifestInvalid` | manifest.json 格式不正確或總數不一致：{detail} |
 | `catalog.import.fileMissing` | 找不到檔案 {file}。 |
 | `catalog.import.fileUnlisted` | {file} 不在 manifest 中，已略過。 |
-| `catalog.import.pathInvalid` | 檔案路徑 {file} 不安全或不在所選資料夾內。 |
+| `catalog.import.archiveUnsafe` | ZIP 檔內有不安全或無法讀取的項目（{file}），整批未匯入。 |
+| `catalog.import.pathInvalid` | 檔案路徑 {file} 不安全或不在 ZIP 內。 |
 | `catalog.import.numberInvalid` | 編號 {number} 格式不正確，需為 3 位以上數字。 |
 | `catalog.import.numberDuplicate` | 編號 {number} 在 manifest 中重複。 |
 | `catalog.import.serialRetired` | 序號 {serial} 曾被刪除，序號不可重複使用。 |
@@ -384,7 +387,7 @@
 | `catalog.import.sourceHashMismatch` | 原圖 {file} 的 hash 與 manifest 不符。 |
 | `catalog.import.contentConflict` | 序號 {serial} 已存在且內容不同，不會覆蓋。 |
 | `catalog.import.duplicateContent` | 這張圖片已是 {serial}，不重複建立。 |
-| `catalog.import.batchLimit` | 一次最多匯入 {maxItems} 張、總計 {maxMb} MB；這批超過上限，請分批匯入。 |
+| `catalog.import.batchLimit` | 一次最多匯入 {maxItems} 張、解壓後總計 {maxGb} GB；這批超過上限，請分批匯入。 |
 
 ### 8.3 播放與降低動態（Card Hub、App、網站、OBS）
 
@@ -393,6 +396,7 @@
 | `card.media.play` | 播放動畫 |
 | `card.media.pause` | 暫停動畫 |
 | `card.media.reducedMotion` | 已依你的「減少動態效果」設定顯示靜態卡面。 |
+| `card.media.loadFailed` | 動畫無法載入，先顯示靜態卡面。 |
 | `card.media.alt` | {cardName}・{serialNo}・{rarity} |
 | `obs.card.motion.label` | 卡面動畫 |
 | `obs.card.motion.full` | 播放 |

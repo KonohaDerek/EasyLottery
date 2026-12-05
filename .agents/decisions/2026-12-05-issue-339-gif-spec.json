@@ -12,13 +12,35 @@
   "scope": "Specification documents only: no implementation, no asset generation or rewriting, no merge, no deployment. NAS assets read-only and not committed.",
   "decisions": {
     "native_format": "2:3 portrait; GIF stored and published byte-for-byte with content_sha256; static PNG/JPEG/WebP still accepted (optional 2:3 crop); legacy 3:4 slots letterbox, never crop.",
-    "limits": "Per file <=10 MiB, decoded px <=16,777,216, RGBA <=64 MiB; GIF width 256-1024, 2:3 +-0.5%, 1-32 frames, loop <=10 s; static sides 64-4096; batch <=50 items, <=200 MiB, <=268,435,456 cumulative px; <=2 concurrent decodes / animated views.",
-    "import": "Manifest v2 staged import, per-item report, idempotent per (set, number), conflicts never overwrite, atomic commit, drafts only.",
+    "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
+    "import": "ZIP with NAS-v2 manifest, staged resumable upload, per-item report, idempotent per (tenant, set, number, content hash), conflicts never overwrite, atomic draft creation, drafts only.",
     "finish": "Rarity finish enum none/holo/gold_holo/diamond, seeded 普/閃/金/鑽, custom tiers allowed; GIFs get no extra overlay."
   },
   "not_decided_here": "10-cards-per-pack odds, supply/stock, duplicate-card policy, reveal layout, acquisition audit: owned by #340/#341/#342/#343/#362 and marked [XDEP].",
   "limitations": [
     "Limit values are product-lead proposals derived from the reference batch; they need the independent Codex review and owner acceptance.",
     "Real-asset checks used a read-only pure-Python GIF structure parser, not the future production decoder; no pixel-level or browser playback test was possible because nothing is implemented."
-  ]
+  ],
+  "revision_2": {
+    "date": "2026-12-05",
+    "trigger": "Independent Codex reviewer t13z REQUEST_CHANGES on #370 (57c8427) and #369; owner asked to make #370 the single integrated draft without touching #369",
+    "integrated_from_369": [
+      "GIF file-size limit 30 MiB (31,457,280 bytes)",
+      "ZIP manifest import (no NAS mount)",
+      "static watermarked wallpaper frame, no animated wallpaper",
+      "versioned staged media publication with atomic catalog switch",
+      "client fallback poster -> placeholder, play only when visible",
+      "embedded vs overlay effect mode"
+    ],
+    "kept_from_370": [
+      "native 2:3, real first batch 512x768, no crop",
+      "cumulative frame pixels, live working memory, batch limits, max 2 concurrent decodes",
+      "NAS v2 manifest fields, server-computed GIF hash, idempotent atomic draft creation",
+      "static PNG/JPEG/WebP compatibility"
+    ],
+    "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
+    "recommended": "900x1350, 8-16 frames (within all limits: up to 55 frames per file; 50 cards x 16 frames fits the batch budget). 900x1200 is only a 3:4 letterbox container.",
+    "first_batch": "Actual delivered composition 普/閃/金/鑽 = 5/5/5/5. 8/6/4/2 from #369 is recorded only as an unconfirmed future-batch target, not artwork and not draw odds; no regeneration or relabelling.",
+    "evidence_policy": "Repository evidence keeps aggregate results only: no private NAS absolute paths and no per-asset hashes. The earlier commit 57c8427 is not rewritten."
+  }
 }

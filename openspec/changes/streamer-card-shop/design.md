@@ -46,48 +46,128 @@ The Hub's `RandomNumberGenerator` (crypto RNG) selects a rarity by published wei
 - Code: 120 random bits, Crockford base32, grouped `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`; only a SHA-256 hash is stored; expiry is 90 days; redemption is `UPDATE ... SET status='redeemed' WHERE code_hash=? AND status='issued' AND expires_at>now` (single winner); per-viewer and per-IP rate limits. An admin may resend the same code only while it remains valid, to the original consented email, without changing its expiry. Expired codes are not reissued in Wave 1.
 - Email is sent by the Hub with retry and recorded status. The recipient address and any recoverable code copy are retained only in encrypted delivery data for delivery and support, and deleted from databases, outboxes, logs and backups no later than 180 days after the later of redemption or code expiry. The redemption record stores only the code hash; streamer sites never store redemption codes.
 
-### D6. Images, animated card media, batch import and AI generation (owner decision 2026-12-05)
+### D6. Images, animated card media, ZIP import and AI generation (owner decision 2026-12-05)
 
-The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". Reference batch: NAS `卡包設計/蝕引魂人/2026-12-05_v2/manifest.json`, 20 GIF cards (verification record `.agents/verification/2026-12-05-issue-339-gif-spec.md`; the assets themselves stay out of the repository).
+The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". This section is the integrated draft of PR #370 and the parallel draft in PR #369. Reference batch: the NAS handoff `卡包設計/蝕引魂人/2026-12-05_v2` (manifest v2, 20 GIFs). NAS is a private review and backup source. It is never a public origin, the server does not mount it, and its paths never appear in the product, logs or repository evidence.
 
-**Native format.** A card face is 2:3 portrait. The reference cards are GIF89a, 512×768, 8 frames, infinite loop (NETSCAPE loop count 0), 120–130 ms frame delays (about 1 s per loop), partial-frame updates with disposal method 1, 1.72–2.22 MB each. The artwork already contains the card frame, name and number. The platform never crops, re-encodes, resizes, strips or regenerates a GIF card face.
+**Native format.** A card face is 2:3 portrait.
+- The real first batch is 512×768: GIF89a, 8 frames, infinite loop, 120–130 ms frame delays (about 1 s per loop), partial-frame updates with disposal 1, 1.72–2.22 MB per file. The artwork already contains the card frame, name and number.
+- Recommended size for new artwork: 900×1350 (2:3) with 8–16 frames. 900×1200 is not a card-face size. It is only a 3:4 legacy container that shows a 2:3 card letterboxed.
+- The platform never crops, re-encodes, resizes, flattens or regenerates a GIF card face. It keeps the original bytes and their frame order, timing, transparency, disposal and loop metadata.
 
-**Accepted formats.** The type comes from the file signature (magic bytes), not from the extension or the declared MIME type.
+**First batch composition.** The NAS v2 delivery that was actually received has 普/閃/金/鑽 = 5/5/5/5 (numbers 001–020). The parallel draft's 8/6/4/2 is not generated artwork and is not a draw weight. It is recorded only as a possible target for a future batch, pending owner confirmation. Existing files are never regenerated, re-numbered or re-labelled to match it.
 
-| | Static PNG / JPEG / WebP (unchanged, compatible) | GIF (new, static or animated) |
+**Accepted formats.** The type is detected from the file signature (magic bytes), not from the extension or the declared MIME type.
+
+**Three separate budgets.** Every limit below belongs to exactly one of these:
+- **(A) Compressed bytes:** the size of the file or archive as stored or transferred.
+- **(B) Cumulative frame pixels:** width × height × frame count. This bounds total decode work.
+- **(C) Live working memory:** the RAM one decode or one view holds at any moment.
+
+| | Static PNG / JPEG / WebP (unchanged, compatible) | GIF (static or animated) |
 | --- | --- | --- |
-| Stored card face | Existing OBS asset storage path. Optional 2:3 crop; without a crop the image is shown letterboxed. | Original bytes, byte for byte, identified by `content_sha256` |
-| Frames | Exactly 1. Animated PNG (APNG) and animated WebP are rejected. | 1–32 |
-| File size | ≤ 10 MiB | ≤ 10 MiB (largest reference card is 2.22 MB) |
-| Dimensions | Each side 64–4096 px | Logical screen width 256–1024 px; aspect 2:3 within 0.5% (`abs(3·w − 2·h) ≤ 0.005·3·w`) |
-| Decoded pixels (w × h × frames) | ≤ 16,777,216 | ≤ 16,777,216 (reference card: 3,145,728) |
-| Decoded RGBA memory | ≤ 64 MiB | ≤ 64 MiB (reference card: 12 MiB) |
-| Timing | n/a | Delays of 0–1 cs count as 10 cs. One loop ≤ 10 s. |
-| Structure | Must decode completely | Every frame rectangle inside the logical screen. The parse must reach the trailer with no trailing bytes. |
+| Stored card face | Existing OBS asset storage path. Optional 2:3 crop; without a crop the image is shown letterboxed. | Original bytes, byte for byte, identified by the server-computed `content_sha256` |
+| (A) File size | ≤ 10 MiB (10,485,760 bytes), as before | ≤ 30 MiB (31,457,280 bytes) |
+| Dimensions | Each side 64–4096 px | Logical screen width 256–1200 px; aspect 2:3 within 0.5% (`abs(3·w − 2·h) ≤ 0.015·w`); maximum canvas 1200×1800. A low-resolution warning (not an error) appears below 512×768. |
+| Frames and timing | Exactly 1 frame. Animated PNG (APNG) and animated WebP are rejected. | 1–300 frames. Delays of 0–1 cs count as 10 cs. One loop ≤ 10 s. |
+| (B) Cumulative frame pixels | ≤ 16,777,216 | ≤ 67,108,864 per file. Recommended 900×1350 allows up to 55 frames, with 8–16 recommended; the 1200×1800 maximum allows 31 frames. |
+| (C) Live working memory per decode | ≤ 64 MiB (w × h × 4) | ≤ 32 MiB. A streaming compositor holds the canvas, a restore buffer and the current frame (3 × w × h × 4 ≤ 25.9 MB at 1200×1800), never all frames at once. |
+| Processing time | ≤ 15 s per file | ≤ 15 s per file |
+| Structure | Must decode completely | Every frame rectangle lies inside the logical screen; parsing must reach the trailer with no trailing bytes |
 
-The server validates headers before it allocates any decode buffers: dimensions × frames are checked against the limits first, so a small file that declares a huge canvas is rejected without being decoded. Every limit has a typed error code (see the card-catalog spec and copy-deck §8). Existing static uploads, static AI images and their limits keep working. Nothing that was accepted before (a single-frame PNG/JPEG/WebP up to 10 MiB that fits the pixel cap) is rejected now.
+Reference card (512×768, 8 frames):
+- (A) 1.72–2.22 MB
+- (B) 3,145,728 frame pixels
+- (C) about 4.7 MB of working memory
 
-**Derived static images.** Each asset gets a poster (frame 1, fully composited, PNG at native size) and a thumbnail (WebP, 256×384, letterboxed). These derived images never replace or change the original.
+The server checks the header-declared dimensions × frames against budgets (B) and (C) before it allocates any buffer. A small file that declares a huge canvas or frame count is therefore rejected without being decoded. Every limit maps to a typed error (card-catalog spec, copy-deck §8). Static uploads, static AI images and their limits are unchanged.
 
-**Display contract (Card Hub web, App, streamer site, OBS).**
-- Lists, grids, publish diffs, emails and wallpaper export use the static poster or thumbnail.
-- A card detail view, a reveal and an OBS reveal play the original GIF bytes with their encoded timing and loop count.
+**Derived static images.** Each asset gets:
+- a poster: frame 1, fully composited, PNG at native size;
+- a thumbnail: WebP, 300×450 (2:3).
+
+Derived images never replace or change the original. A 3:4 legacy slot shows the 2:3 thumbnail letterboxed.
+
+**Display contract and fallback (Card Hub web, App, streamer site, OBS).**
+- Static poster or thumbnail is used for: lists, grids, the shop, the collection, card backs, publish diffs, emails, and the 10 face-down cards in the reveal ring.
+- The original GIF plays (encoded timing and loop) in a card detail, a revealed card and the OBS reveal. It plays only while visible, and stops on navigation or when the app is backgrounded.
+- Fallback order: when reduced motion is on, or the decoder or network fails, show the static poster or thumbnail. If that also fails, show a placeholder.
+- Reduced motion sources: `prefers-reduced-motion`, the OS setting in the App, and in OBS the overlay URL `motion=static|full` (default `full`). OBS has no reduced-motion media query. Under reduced motion a play control is offered.
+- Fallback never changes ownership or draw results.
+- Client live budget (C): at most 2 animations play at the same time in one view, and their combined frame pixels must stay ≤ 67,108,864. If two cards would exceed that, only the focused card plays. Two reference cards total 6,291,456.
 - A legacy 3:4 container shows the 2:3 card with `contain` and empty left and right margins of 1/18 of the container width each (about 5.6%). It never crops.
-- Reduced motion (`prefers-reduced-motion`, the OS accessibility setting in the App, or the overlay's static option in OBS) shows the static poster. The viewer can start playback with an explicit play control. OBS has no reduced-motion media query, so the overlay URL carries `motion=static|full` (default `full`).
-- Decode budget: no view plays more than 2 animated cards at the same time (about 24 MiB of frames for reference cards, at most 128 MiB at the cap). The other cards stay on posters.
-- The Hub serves the original bytes with `Content-Type: image/gif`, a strong ETag equal to `content_sha256`, and immutable caching. No CDN or proxy may transcode them.
+- Android wallpaper export uses a static composited frame at device resolution with the existing viewer watermark. There is no animated wallpaper, and capture protection is unchanged.
+- Acceptance targets: Android phase one and iOS Safari web. Native iOS stays deferred (D8).
 
-**Rarity finish.** Every rarity tier has a `finish` from an open enum: `none` (普, no reflection), `holo` (閃, laser/holographic sweep), `gold_holo` (金, gold foil plus laser), `diamond` (鑽, shattered-diamond/diagonal/grid strong flash). The default seed is 普/閃/金/鑽 with these finishes. Streamers can still add, rename, recolor and reorder tiers (1–10 tiers). On a static card the client renders the finish as an overlay effect (a still sheen under reduced motion). An animated GIF already contains its effect, so no overlay is added on top of it.
+**Rarity finish.** Every rarity tier has a `finish` from an open enum, and an `effect_mode` of `none | embedded | overlay`:
 
-**Batch manifest import.** The streamer selects a folder with `manifest.json` (≤ 1 MiB) and the files it references. The site creates an import batch and uploads each file separately into staging (one request per file, ≤ 10 MiB). It validates everything, shows a preview with an error report per item, and commits only after the streamer confirms.
-- Manifest v2 fields used: top-level `version`, `card_size`, `frame_count`, `loop`, `rarity_counts`; per card `number`, `rarity`, `card_name`, `file`, `width`, `height`, `frames`, `loop`, `source_sha256`, and the optional `original_file`. `outfit`, `pose`, `rarity_effect`, `source_kind`, `character_reference_sha256` and `replaces_v1` are kept as read-only import metadata. Top-level totals must match the card list.
-- `file` and `original_file` must be relative paths inside the selected folder (no `..`, no absolute paths). Files on disk that the manifest does not list are reported as warnings and ignored.
-- Each file's actual format, size, frame count and loop must match the manifest and the limits above. `content_sha256` is computed from the uploaded bytes, because manifest v2 has no GIF hash; its `source_sha256` hashes the PNG artwork. When `original_file` is supplied, its SHA-256 must equal `source_sha256`. That original is used only as evidence: it is never stored as the card face or published. When it is missing, the source hash is recorded as declared but unverified, and the preview shows a warning.
-- Numbering: the serial is `{SETCODE}-{number}`, where `number` has 3 or more digits and is unique within the manifest. A number already used by a deleted card is rejected (serials are never reused). After the import, the set's auto-serial counter moves past the highest imported number.
-- Rarity: each manifest label maps to a tier by display name or code. Unmapped labels must be mapped explicitly in the preview. Until then, those items are blocked.
-- Idempotency and conflicts: the key is (set, number). Re-importing the same number with the same `content_sha256` is a no-op reported as 未變更. The same number with different content is a conflict: nothing is overwritten. The same `content_sha256` under a different number in the set is rejected as duplicate content. A commit is atomic for all valid items the streamer selected. A failed commit leaves no partial cards.
-- Batch limits: ≤ 50 items, ≤ 200 MiB total bytes, ≤ 268,435,456 cumulative decoded pixels (reference batch: 20 items, 40,505,247 bytes, 62,914,560 pixels). Validation decodes at most 2 files at a time and releases frame buffers between items, so peak decode memory stays under 128 MiB. A staging batch that is not committed expires after 24 hours.
-- Import does not publish. Imported cards are drafts until the normal publish to Hub flow (A6). The rights confirmation (as in upload) is required once per batch and recorded with the batch.
+| finish | Default tier | Effect |
+| --- | --- | --- |
+| `none` | 普 | Matte, no reflection |
+| `holo` | 閃 | Laser/holographic sweep |
+| `gold_holo` | 金 | Gold foil plus laser |
+| `diamond` | 鑽 | Shattered-diamond/diagonal/grid strong flash |
+
+- Default seed: 普/閃/金/鑽 with these finishes. Streamers can still add, rename, recolor and reorder tiers (1–10 tiers).
+- Static faces use `overlay`: the client renders the finish (a still sheen under reduced motion).
+- Animated GIFs use `embedded`: their effect is baked in, and no second overlay is added. A 普 card may animate without any finish.
+- Existing tier configurations and published assignments are not migrated or remapped.
+
+**ZIP manifest import.** The streamer uploads one ZIP whose root contains `manifest.json`. The ZIP is staged with resumable chunks of ≤ 16 MiB, so no single request carries the whole archive. The server validates everything, shows a preview with a per-item report, and creates drafts atomically only after the streamer confirms. There is no NAS mount, and nothing is published automatically.
+
+*Supported manifest: the actual NAS v2 fields.*
+- Top level: `version` (`v2`), `card_size`, `frame_count`, `loop`, `rarity_counts`.
+- Per card, required: `number`, `rarity`, `card_name`, `file`, `width`, `height`, `frames`, `loop`, `source_sha256`. Optional: `original_file`.
+- Kept as read-only metadata: `outfit`, `pose`, `rarity_effect`, `source_kind`, `character_reference_sha256`, `replaces_v1`. Unknown fields are ignored.
+- Top-level totals must match the card list.
+
+*Hashes.*
+- `content_sha256` is computed by the server from the GIF bytes. Manifest v2 has no GIF hash; its `source_sha256` hashes the PNG source artwork.
+- When `original_file` is in the ZIP, its SHA-256 must equal `source_sha256`. That original is only evidence: it is never stored as the card face or published. When it is missing, the preview shows 「來源 hash 未驗證」 as a warning.
+- The server, not the manifest, determines media metadata, serials, ownership and publish status.
+
+*Archive safety.*
+- Rejected outright: absolute paths, `..` segments, symlinks, encrypted entries, duplicate names after Unicode NFC normalization (macOS ZIPs store NFD names), and any entry with a compression ratio over 100:1.
+- Matching: `file` and `original_file` are matched against entries after NFC normalization.
+- Entries the manifest does not reference are listed as ignored warnings and never decoded. In the real batch these are `contact_sheets/` and `replaced_sources/`.
+
+*Numbering and rarity.*
+- The serial is `{SETCODE}-{number}`, where `number` has 3 or more digits and is unique in the manifest.
+- The number of a deleted card is rejected, because serials are never reused. After the import, the set's auto-serial counter moves past the highest imported number.
+- Each rarity label maps to a tier by display name or code. Unmapped labels block their items until the streamer maps them explicitly.
+
+*Idempotency and atomicity.*
+- The batch id is the SHA-256 of the `manifest.json` bytes plus the target set. Each item's key is (tenant, set, number) plus its `content_sha256`.
+- Same item, same content: a no-op reported as 未變更. Same number with different content: a conflict, never an overwrite. Same content under another number: rejected as duplicate content.
+- Retrying a committed batch creates nothing. Published cards are never modified.
+- The commit is one transaction for the valid items the streamer selected. A failed commit leaves no visible drafts, and its staged objects are cleaned up.
+- Staging that is not committed expires after 24 hours.
+- Import uses no AI quota. The rights confirmation is recorded once per batch.
+
+*Batch budgets.*
+
+| Budget | Limit | Reference batch |
+| --- | --- | --- |
+| Cards | ≤ 50 | 20 |
+| Archive entries | ≤ 1000 | |
+| (A) Expanded ZIP payload | ≤ 1.5 GiB (1,610,612,736 bytes, i.e. 50 × 30 MiB) | GIFs total 40,505,247 bytes; the whole folder, originals included, expands to 120,540,141 bytes in 49 files (about 0.11 GiB) |
+| (A) Each referenced media or original entry | ≤ 30 MiB | |
+| (B) Cumulative frame pixels | ≤ 1,073,741,824 (50 recommended cards at 900×1350 × 16 frames = 972,000,000) | 62,914,560 |
+| (C) Server live memory | At most 2 decodes at a time, with buffers released between items: ≤ 128 MiB peak | |
+| Processing time | ≤ 10 minutes | |
+
+**Publication to the Hub.**
+- Original, poster and thumbnail objects use tenant-scoped, versioned identifiers, with metadata: media type, width, height, animated flag, frame count, loop duration, loop count, byte size, `content_sha256`, effect mode.
+- The Hub stages and verifies every object (the hash must match) before it atomically switches the catalog version. On any failure the previous snapshot stays active and the staged objects are removed.
+- The original bytes are served with their real content type, an ETag equal to `content_sha256`, immutable caching and no transcoding. Cache keys include the asset version.
+- An image update keeps the serial, rarity and ownership.
+- Existing static references remain readable.
+- Tenant access, retention and deletion rules apply unchanged.
+
+**Data and rollback.**
+- Card media metadata is added additively, and the legacy `image_asset_id` stays readable. Binaries stay out of the database.
+- Rollback disables new import and playback and keeps the previous catalog snapshot. Media and metadata are kept, with no destructive downgrade.
+- Monitoring covers rejection reasons, import duration, staged-object cleanup, publish failures, decode latency and the client fallback rate. Private paths and secrets are never logged.
 
 **AI generation.** AI generation goes through `ICardImageProvider` adapters configured by the streamer (provider, model, encrypted API key, daily/monthly caps): OpenAI Images, Google Gemini/Imagen, Stability AI, FLUX, and an optional OpenAI-compatible endpoint. Requests ask for a 2:3 portrait when the provider supports it. Results follow the static path. Claude (text-only) is used through `ICardTextAssistant` for prompt rewriting and card name/description suggestions. Model lists are fetched or configured, never hard-coded. Provider content-policy refusals map to a typed error. The streamer must confirm image rights on upload, import, and AI use.
 
