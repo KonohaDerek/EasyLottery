@@ -26,6 +26,11 @@
 - [ ] Image upload with crop/thumbnail; `ICardImageProvider` adapters (OpenAI, Gemini/Imagen, Stability, FLUX, OpenAI-compatible) and `ICardTextAssistant` (Claude); encrypted keys; usage caps.
 - [ ] Admin Vue pages; tests with fake providers (no real API calls in CI).
 
+- [ ] Add GIF validation, full-frame crop/preservation, static thumbnails and additive media metadata; test legacy formats, boundary conditions and corrupt media.
+- [ ] ZIP manifest import: validate 20-card NAS handoff, rights confirmation, atomic drafts, retries, conflict rejection and no AI quota usage.
+- [ ] Hub: stage and verify media, atomic version switch, legacy compatibility, tenant isolation, backup/restore and failed-publish rollback tests.
+- [ ] Verify four rarity effects and existing configurations; owner reviews original assets before publish.
+
 ## 2b. Packs and draw engine - #340 (Codex)
 - [ ] Site: pack configuration, cover upload, odds validation, publish to Hub, public shop page with odds.
 - [ ] Hub: idempotent draw API, atomic crypto-RNG draw with per-rarity and optional total supply, automatic immutable odds-version publication when a rarity is depleted, statistical distribution test, audit records.
@@ -45,6 +50,8 @@
 - [ ] `apps/mobile` Expo project against the Hub API only: viewer sign-in, redeem with animation, collection grouped by streamer/set/rarity plus custom groups.
 - [ ] Android phase-one capture protection (FLAG_SECURE) and wallpaper export at device resolution with viewer watermark; native iOS capture, wallpaper export and store behavior are deferred (D8).
 - [ ] CI job for lint/typecheck/unit tests; device smoke checklist for the owner.
+
+- [ ] Verify GIF detail/reveal, static lists, reduced motion, failure fallback, Android static watermarked wallpaper and iOS Safari compatibility; ten-card integration with #340/#341/#342.
 
 ## 4b. Trading - #344 (Codex)
 - [ ] Hub cross-streamer trade API with atomic acceptance, limits, non-tradable sets, audit; app trading UI after the API lands.
