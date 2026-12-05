@@ -57,4 +57,5 @@
 - [ ] Hub cross-streamer trade API with atomic acceptance, limits, non-tradable sets, audit; app trading UI after the API lands.
 
 ## 5. Verification and delivery
+- [ ] Native Android emulator/Maestro and browser Playwright acceptance per [mobile-acceptance.md](mobile-acceptance.md); capture exact SHA and real-device checks. Native iOS simulator is supplemental.
 - [ ] Each wave: unit/integration/E2E evidence in `.agents/verification/`, Ready PR linked to its issue, no auto-merge or deploy.
