@@ -48,15 +48,15 @@ The Hub's `RandomNumberGenerator` (crypto RNG) selects a rarity by published wei
 
 ### D6. Images, animated card media, ZIP import and AI generation (owner decision 2026-12-05)
 
-The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". This section is the integrated draft of PR #370 and the parallel draft in PR #369, with the owner decisions of 2026-12-05 17:00 Taipei. Reference batch: the NAS handoff `卡包設計/蝕引魂人/2026-12-05_v2` (manifest v2, 20 GIFs). NAS is a private review and backup source. It is never a public origin, the server does not mount it, and its paths never appear in the product, logs or repository evidence.
+The owner approved a new native card format on 2026-12-05 (#339). It replaces the earlier rule "PNG/JPEG/WebP, max 10 MB, stored with a 3:4 card crop". This section is the integrated draft of PR #370 and the parallel draft in PR #369, with the owner decisions of 2026-12-05 17:00 Taipei. Reference batch: the NAS handoff `卡包設計/月蝕引魂人/2026-12-05_v3` (20 GIFs). It replaces the earlier v2 handoff (512×768, 8 frames), which Derek rejected; v2 is no longer the reference. NAS is a private review and backup source. It is never a public origin, the server does not mount it, and its paths never appear in the product, logs or repository evidence.
 
 **Native format.** A card face is 2:3 portrait.
-- The real first batch is 512×768: GIF89a, 8 frames, infinite loop, 120–130 ms frame delays (about 1 s per loop), partial-frame updates with disposal 1, 1.72–2.22 MB per file. The artwork already contains the card frame, name and number.
+- The real first batch (v3) is 900×1350: GIF89a, 12–16 frames, infinite loop, 90 ms frame delays (some cards hold one frame for 270 ms), 6.31–10.27 MB per file. The artwork already contains the card frame, card title, character name and number.
 - Recommended size for new artwork: **900×1350 (native 2:3) with 8–16 frames**. This is final: Derek approved it on 2026-12-05 at 17:00 Taipei. 900×1200 is only a 3:4 letterbox display container, never a card-face size; the GIF aspect rule therefore stays 2:3.
 - The platform never crops, re-encodes, resizes, flattens or regenerates a GIF card face. It keeps the original bytes and their frame order, timing, transparency, disposal and loop metadata.
 
 **Owner decision: batch composition and size (final, Derek 2026-12-05 17:00 Taipei, synced to #339).**
-- **First batch (delivered):** the 20 蝕引魂人 GIFs, native 512×768 (2:3), 普/閃/金/鑽 = 5/5/5/5, numbers 001–020, stay exactly as delivered. They are not regenerated, re-numbered or re-labelled.
+- **First batch (delivered):** the 20 月蝕引魂人 GIFs of handoff v3, native 900×1350 (2:3), 普/閃/金/鑽 = 5/5/5/5, numbers 001–020. Derek had the batch regenerated as v3 (one `card_title` per card); v3 replaces v2. The platform stores the v3 files exactly as delivered and does not regenerate, re-number or re-label them.
 - **Next 20-card batch:** 普/閃/金/鑽 = 8/6/4/2. This is the artwork composition for that batch. It is not a draw probability; odds and supply belong to #340. The importer reads each card's rarity from its manifest and does not enforce or rewrite the composition.
 - **New card faces:** 900×1350 (2:3) recommended. 900×1200 is only a 3:4 letterbox display container.
 - History: an earlier note from a separate conversation recorded 900×1200 as the recommended size and 8/6/4/2 as the first-batch composition. That conflicted with the delivered 2:3 artwork at 5/5/5/5, so rounds 3–4 of PR #370 marked it pending. Derek's 17:00 approval resolves it as described above.
@@ -79,10 +79,10 @@ The owner approved a new native card format on 2026-12-05 (#339). It replaces th
 | Processing time | ≤ 15 s per file | ≤ 15 s per file |
 | Structure | Must decode completely | Every frame rectangle lies inside the logical screen; parsing must reach the trailer with no trailing bytes |
 
-Reference card (512×768, 8 frames):
-- (A) 1.72–2.22 MB
-- (B) 3,145,728 frame pixels
-- (C) about 4.7 MB of working memory
+Reference card (v3, 900×1350, 16 frames):
+- (A) 6.31–10.27 MB
+- (B) 19,440,000 frame pixels
+- (C) about 14.6 MB of working memory
 
 The server checks the header-declared dimensions × frames against budgets (B) and (C) before it allocates any buffer. A small file that declares a huge canvas or frame count is therefore rejected without being decoded. Every limit maps to a typed error (card-catalog spec, copy-deck §8). Static uploads, static AI images and their limits are unchanged.
 
@@ -119,26 +119,25 @@ Derived images never replace or change the original. A 3:4 legacy slot shows the
 
 **ZIP manifest import.** The streamer uploads one ZIP whose root contains `manifest.json`. The ZIP is staged with resumable chunks of ≤ 16 MiB, so no single request carries the whole archive. The server validates everything, shows a preview with a per-item report, and creates drafts atomically only after the streamer confirms. There is no NAS mount, and nothing is published automatically.
 
-*Supported manifest: the actual NAS v2 fields.*
-- Top level: `version` (`v2`), `card_size`, `frame_count`, `loop`, `rarity_counts`.
-- Per card, required: `number`, `rarity`, `card_name`, `file`, `width`, `height`, `frames`, `loop`, `source_sha256`. Optional: `original_file`.
-- Kept as read-only metadata: `outfit`, `pose`, `rarity_effect`, `source_kind`, `character_reference_sha256`, `replaces_v1`. Unknown fields are ignored.
-- Top-level totals must match the card list.
+*Supported manifest: the actual NAS v2 and v3 fields.* The two handoffs use different shapes, and both must import.
+- Top level: a `cards` list. v2 also has `version`, `card_size`, `frame_count`, `loop`, `rarity_counts` and `created_at`; v3 has only `character_name` and `character_reference_sha256`. Top-level totals are optional, but when present they must match the card list.
+- Per card, required: `number`, `rarity`, `file`, `width`, `height`, `frames`, `loop`, `source_sha256`, and a name from `card_name` (v2) or `card_title` (v3). Optional: `original_file`, and `loop_count` (v3; 0 means infinite and must match the file's NETSCAPE loop count).
+- Kept as read-only metadata: `character_name`, `outfit`, `pose`, `expression`, `scene`, `location`, `shot_type`, `rarity_effect`, `source_kind`, `character_reference_sha256`, `replaces_v1`. Unknown fields are ignored.
 
 *Hashes.*
-- `content_sha256` is computed by the server from the GIF bytes. Manifest v2 has no GIF hash; its `source_sha256` hashes the PNG source artwork.
+- `content_sha256` is computed by the server from the GIF bytes. Neither manifest has a GIF hash; `source_sha256` hashes the PNG source artwork.
 - When `original_file` is in the ZIP, its SHA-256 must equal `source_sha256`. That original is only evidence: it is never stored as the card face or published. When it is missing, the preview shows 「來源 hash 未驗證」 as a warning.
 - The server, not the manifest, determines media metadata, serials, ownership and publish status.
 
 *Archive safety.*
 - Rejected outright: absolute paths, `..` segments, symlinks, encrypted entries, duplicate names after Unicode NFC normalization (macOS ZIPs store NFD names), and any entry with a compression ratio over 100:1.
 - Matching: `file` and `original_file` are matched against entries after NFC normalization.
-- Entries the manifest does not reference are listed as ignored warnings and never decoded. In the real batch these are `contact_sheets/` and `replaced_sources/`.
+- Entries the manifest does not reference are listed as ignored warnings and never decoded or executed. In v3 these are `README.md`, `build_cards.py` and `contact_sheets/`; in v2 they were `contact_sheets/` and `replaced_sources/`.
 
 *Numbering and rarity.*
 - The serial is `{SETCODE}-{number}`, where `number` has 3 or more digits and is unique in the manifest.
 - The number of a deleted card is rejected, because serials are never reused. After the import, the set's auto-serial counter moves past the highest imported number.
-- Each rarity label maps to a tier by display name or code. Unmapped labels block their items until the streamer maps them explicitly.
+- Each rarity label maps to a tier by display name or code. A label that is a tier name plus the suffix 卡 (v3 uses 普卡/閃卡/金卡/鑽卡) also matches that tier. Unmapped labels block their items until the streamer maps them explicitly.
 
 *Idempotency and atomicity.*
 - The batch id is the SHA-256 of the `manifest.json` bytes plus the target set. Each item's key is (tenant, set, number) plus its `content_sha256`.

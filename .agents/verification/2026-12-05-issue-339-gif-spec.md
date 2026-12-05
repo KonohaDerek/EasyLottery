@@ -7,8 +7,26 @@
 - Evidence policy (round 2+): this file keeps aggregate results only. Private NAS absolute paths and per-asset hashes are kept outside the repository. Git history is not rewritten, so the round-1 commit `57c842764a9ca20e58a4bd4cc6858c8d7e36f3f1` still contains a private NAS absolute path and non-secret per-asset content hashes. They are not fully removed from the repository history. The current tree contains neither.
 - Round 3: Derek confirmed 900×1200 and first-batch 8/6/4/2 in a separate conversation (and asked that the artwork be kept). This conflicts with the delivered 512×768 2:3 artwork at 5/5/5/5 and is pending Derek's decision. All original assets are kept unchanged (design D6).
 - Round 5: Derek approved (2026-12-05 17:00 Taipei): the first 20 delivered GIFs stay 5/5/5/5; the next 20-card batch is 8/6/4/2 (composition, not odds); new faces are 900×1350 native 2:3; 900×1200 is only a 3:4 letterbox container. The conflict is resolved and the design records it as final.
+- Round 6 (2026-12-06): Derek rejected the v2 artwork and had the first batch regenerated as handoff v3; the NAS folder was renamed from 蝕引魂人 to 月蝕引魂人. The design now points at v3. The v2 check below is kept as history. The v3 manifest has a different shape from v2 (no `version`/`card_size`/`rarity_counts`, `card_title` instead of `card_name`, new `loop_count`, rarity labels 普卡/閃卡/金卡/鑽卡), so the ZIP import spec now accepts both shapes and matches a trailing 卡.
 
-## Reference handoff (NAS, read-only, not committed)
+## Reference handoff v3 (NAS, read-only, not committed)
+
+- Handoff: `卡包設計/月蝕引魂人/2026-12-05_v3`. 52 files, 226,767,840 bytes. The manifest references 20 GIFs and 20 source PNGs; `README.md`, `build_cards.py` and `contact_sheets/` are not referenced.
+- `source_sha256` hashes the source PNG, not the GIF: 20/20 matched. 20 unique numbers 1–20, no missing GIFs. Rarity composition 普/閃/金/鑽 = 5/5/5/5.
+- Every GIF: GIF89a header, 900×1350, 12–16 frames, loop count 0 (infinite), 90 ms frame delays with one 270 ms hold on some cards, disposal 2 on every frame, every frame rectangle full-canvas (0,0,900,1350), parsing reaches the trailer with 0 trailing bytes. Width, height and frames match the manifest for 20/20.
+- Commands: `ffprobe` (dimensions, frame count, packet durations) and a `python3 -I` script for the header, trailer and source hashes, all read-only and run outside the repository. A second read-only `python3 -I` GIF block parser re-checked every frame's delay, disposal and rectangle, the loop count, the trailer and the source hashes, with the same results.
+
+| Budget | Limit | v3 result |
+| --- | --- | --- |
+| (A) GIF file bytes | ≤ 31,457,280 | 6,309,431–10,267,462 per file: 20/20 pass |
+| Canvas | width 256–1200, 2:3 ±0.5% | 900×1350 exact: 20/20 pass |
+| Frames / loop | 1–300 frames, ≤ 10 s | 12–16 frames, 1.44 s per loop: 20/20 pass |
+| (B) Frame pixels per file | ≤ 67,108,864 | at most 19,440,000 (16 frames): 20/20 pass |
+| (C) Streaming working memory per decode | ≤ 33,554,432 bytes | 14,580,000 (3 × 900 × 1350 × 4): 20/20 pass |
+| Batch GIF bytes | ZIP expanded ≤ 1,610,612,736 | 165,090,654 for 20 GIFs (whole handoff 226,767,840): pass |
+| Batch frame pixels | ≤ 1,073,741,824 | 364,500,000: pass |
+
+## Reference handoff v2 (superseded; kept on NAS, now under `卡包設計/月蝕引魂人/2026-12-05_v2` after the rename)
 
 - Handoff: `卡包設計/蝕引魂人/2026-12-05_v2`, manifest `version: v2`, created_at 2026-12-05T11:46:10+08:00.
 - 49 files in the handoff, 120,540,141 bytes. The manifest references 20 GIFs; `contact_sheets/` and `replaced_sources/` are not referenced.

@@ -341,7 +341,7 @@
 | `catalog.media.tooManyFrames` | GIF 最多 {maxFrames} 幀，這個檔案有 {frames} 幀。 |
 | `catalog.media.recommended` | 建議尺寸 900×1350（2:3），8–16 幀。〔已定案 2026-12-05：900×1200 僅作 3:4 留白展示容器，見 design D6〕 |
 | `catalog.media.dimensions` | 圖片尺寸不符：GIF 寬度需介於 {minWidth}–{maxWidth} px；靜態圖每邊需介於 {minSide}–{maxSide} px。 |
-| `catalog.media.aspect` | GIF 卡面需為 2:3 直式比例（例如 512×768），這個檔案是 {width}×{height}。 |
+| `catalog.media.aspect` | GIF 卡面需為 2:3 直式比例（例如 900×1350），這個檔案是 {width}×{height}。 |
 | `catalog.media.decodedPixels` | 動畫總像素（寬 × 高 × 幀數）超過上限，請降低尺寸或幀數。 |
 | `catalog.media.loopDuration` | GIF 一次循環最長 {maxSeconds} 秒。 |
 | `catalog.media.corrupt` | 檔案已損毀或格式不完整，請重新匯出後再上傳。 |

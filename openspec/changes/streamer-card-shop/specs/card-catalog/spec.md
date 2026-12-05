@@ -120,7 +120,7 @@ A card image MUST be a static PNG, JPEG or WebP, or a static or animated GIF, an
 - **THEN** the static card shows the diamond finish overlay, and the GIF card plays its original frames with no added overlay
 
 ### Requirement: Idempotent ZIP manifest import
-The admin MUST be able to import cards into one set from a ZIP whose root holds a NAS-v2 `manifest.json`.
+The admin MUST be able to import cards into one set from a ZIP whose root holds a NAS `manifest.json` in the v2 or v3 shape (design D6).
 - Before anything is committed, every item MUST be validated: format, limits, the manifest's declared size, frames and loop, number, rarity mapping, the server-computed content hash, and the source hash when the original is included.
 - Archive entries MUST be safe, and their names MUST be matched after NFC normalization.
 - The preview MUST include a per-item report.
@@ -130,8 +130,8 @@ The admin MUST be able to import cards into one set from a ZIP whose root holds 
 - Each delivered card MUST keep the rarity its manifest states, without re-labelling or regenerating. The first batch MUST stay 5/5/5/5 as delivered. A batch composition target, such as 8/6/4/2 for the next 20-card batch, MUST NOT change imported labels, MUST NOT be enforced by the importer, and MUST NOT be used as draw odds.
 
 #### Scenario: Reference batch imports
-- **WHEN** the admin imports a ZIP of the 2026-12-05 v2 handoff (20 GIFs) into set `SOUL`
-- **THEN** the preview lists 20 valid items and ignores the unreferenced `contact_sheets/` and `replaced_sources/` entries with warnings
+- **WHEN** the admin imports a ZIP of the 2026-12-05 v3 handoff (20 GIFs, 900×1350, rarity labels 普卡/閃卡/金卡/鑽卡) into set `SOUL`
+- **THEN** the preview lists 20 valid items with the labels matched to 普/閃/金/鑽, and ignores the unreferenced `README.md`, `build_cards.py` and `contact_sheets/` entries with warnings, without executing any of them
 - **AND** `SOUL-001`…`SOUL-020` are created as drafts with 5 each of 普, 閃, 金 and 鑽, and each stored GIF's SHA-256 equals its ZIP entry's hash
 
 #### Scenario: Re-import is a no-op
@@ -151,7 +151,7 @@ The admin MUST be able to import cards into one set from a ZIP whose root holds 
 - **THEN** the batch or item is rejected with `import.archive_unsafe`, `import.path_invalid`, `import.number_duplicate`, `import.number_invalid` or `import.serial_retired`
 
 #### Scenario: Unmapped rarity
-- **WHEN** a manifest rarity label matches no tier's name or code
+- **WHEN** a manifest rarity label matches no tier's name or code, even after removing a trailing 卡
 - **THEN** the affected items stay blocked until the admin maps the label to a tier in the preview
 
 #### Scenario: Batch over limit

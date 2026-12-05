@@ -1,7 +1,7 @@
 # UX spec #339: card catalog, images, AI, publish to Hub (streamer admin)
 
 Sources: design.md D3, D6, D10, D11; specs/card-catalog; copy-deck.md; research-ux.md. Based on wave2-base `f30ca9f`.
-Revised 2026-12-05 for the owner-approved native card format (design D6, integrated draft of PR #370 and #369): 2:3 portrait (first batch 512×768; recommended 900×1350; 900×1200 is only a 3:4 letterbox container; first batch stays 5/5/5/5 and the next 20-card batch is 8/6/4/2, not odds. Final per Derek 2026-12-05 17:00, design D6), original GIF bytes kept, static PNG/JPEG/WebP still supported, ZIP manifest import, rarity finishes. Where this conflicts with the earlier 3:4 crop and the static-only 10 MB rule, this version wins.
+Revised 2026-12-05 for the owner-approved native card format (design D6, integrated draft of PR #370 and #369): 2:3 portrait (first batch 900×1350, handoff v3; recommended 900×1350; 900×1200 is only a 3:4 letterbox container; first batch stays 5/5/5/5 and the next 20-card batch is 8/6/4/2, not odds. Final per Derek 2026-12-05 17:00, design D6), original GIF bytes kept, static PNG/JPEG/WebP still supported, ZIP manifest import, rarity finishes. Where this conflicts with the earlier 3:4 crop and the static-only 10 MB rule, this version wins.
 Markers: **[OWNER]** needs owner/product input. **[LEGAL]** = copy-deck [需法務確認]. **[XDEP]** = depends on the 10-cards-per-pack decision owned by #340/#341/#342/#343/#362; it is not decided here.
 
 ## 0. Conventions (reuse what exists, no new design system)
@@ -98,19 +98,19 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 
 ## A3b. ZIP 批次匯入 (`/card-shop/sets/:id/import`)
 
-**Purpose.** Import a delivered artwork batch (a ZIP with the NAS-v2 `manifest.json` at its root) into one set without re-uploading cards one by one (design D6). No NAS path is entered or shown.
+**Purpose.** Import a delivered artwork batch (a ZIP with a NAS `manifest.json`, v2 or v3 shape, at its root) into one set without re-uploading cards one by one (design D6). No NAS path is entered or shown.
 **Flow.**
 1. Choose a ZIP (`input type="file" accept=".zip,application/zip"`, or drag-and-drop). It uploads in resumable chunks of ≤ 16 MiB, with progress. Entries are matched to the manifest's relative paths after NFC normalization.
-2. Rarity mapping card: one row per manifest label (普/閃/金/鑽). It is auto-matched to a tier by display name or code. Any unmatched label must be mapped with a select (`catalog.import.mapRarity`).
+2. Rarity mapping card: one row per manifest label (普/閃/金/鑽, or 普卡/閃卡/金卡/鑽卡 in v3). It is auto-matched to a tier by display name or code, also after removing a trailing 卡. Any unmatched label must be mapped with a select (`catalog.import.mapRarity`).
 3. Rights checkbox (`catalog.image.rightsConfirm`), once per batch.
 4. 「檢查」 validates the staged archive (archive safety first, then each referenced entry; progress {done}/{total}; at most 2 decodes at a time).
-5. Preview table: 編號 → serial `{SETCODE}-{number}`, thumbnail, 名稱, 稀有度, 格式・尺寸・幀數, content hash (short), 來源 hash 狀態 (已驗證 / 未提供原圖 / 不符), 結果 chip: 新增 success / 未變更 default / 警告 warning / 錯誤 error with the error text. Summary chips: 新增 {a} · 未變更 {u} · 錯誤 {e} · 警告 {w}. A filter shows only errors. The summary also lists archive entries that the manifest does not reference (for example `contact_sheets/`, `replaced_sources/`) as ignored warnings.
+5. Preview table: 編號 → serial `{SETCODE}-{number}`, thumbnail, 名稱, 稀有度, 格式・尺寸・幀數, content hash (short), 來源 hash 狀態 (已驗證 / 未提供原圖 / 不符), 結果 chip: 新增 success / 未變更 default / 警告 warning / 錯誤 error with the error text. Summary chips: 新增 {a} · 未變更 {u} · 錯誤 {e} · 警告 {w}. A filter shows only errors. The summary also lists archive entries that the manifest does not reference (for example `README.md`, `build_cards.py`, `contact_sheets/`; never executed) as ignored warnings.
 6. Primary 「建立 {a} 張草稿」, disabled while any selected item has an error. Items with errors can be left out with a checkbox. The commit is atomic. Imported cards are drafts. Publishing still goes through A6. Import uses no AI quota.
 - Batch limits come from D6: 50 cards, 1,000 entries, a 1.5 GiB expanded payload, 1,073,741,824 cumulative frame pixels, at most 2 concurrent decodes, and 10 minutes. An over-limit batch is rejected before commit with `catalog.import.batchLimit`. Unsafe archives are rejected with `catalog.import.archiveUnsafe`.
 - Errors per item use `catalog.import.*` (copy-deck §8). An existing number with different content is never overwritten.
 
 **Acceptance.**
-- [ ] A ZIP of the 2026-12-05 v2 handoff (20 GIFs) previews 20 新增 with no errors and ignored-entry warnings only. After 建立草稿, `{SETCODE}-001…020` exist as drafts with the actual composition 5 each of 普/閃/金/鑽, and each stored GIF is byte-identical (same SHA-256) to its ZIP entry. The first batch stays 5/5/5/5 as delivered, with no re-labelling. The 8/6/4/2 composition applies to the next 20-card batch, is not odds, and is never enforced or rewritten by the importer (final, D6).
+- [ ] A ZIP of the 2026-12-05 v3 handoff (20 GIFs, 900×1350) previews 20 新增 with no errors and ignored-entry warnings only. After 建立草稿, `{SETCODE}-001…020` exist as drafts with the actual composition 5 each of 普/閃/金/鑽, and each stored GIF is byte-identical (same SHA-256) to its ZIP entry. The first batch stays 5/5/5/5 as delivered, with no re-labelling. The 8/6/4/2 composition applies to the next 20-card batch, is not odds, and is never enforced or rewritten by the importer (final, D6).
 - [ ] Running the same import again shows 20 未變更 and creates nothing.
 - [ ] Each of these is reported on its own row with the correct error, and the other items stay importable: a changed GIF under an existing number, a missing file, a frame count that differs from the manifest, an `original_file` hash mismatch, a `../` path, a duplicate number, and the number of a deleted card.
 - [ ] An unmapped rarity label blocks only its items until it is mapped.
