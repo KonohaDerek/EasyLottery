@@ -5,15 +5,17 @@ Read [`.agent/INSTRUCTIONS.md`](.agent/INSTRUCTIONS.md) before starting reposito
 <!-- personal-aaw:start -->
 ## Shared personal development workflow
 
-For every new development task, read `.agents/skills/ai-agent-workflow/SKILL.md`.
+Read `.agents/personal-workflow-overlay.md` first: it is this project's development flow
+and wins where the shared workflow below or any other workflow file conflicts with it.
+For shared checks and evidence, also read `.agents/skills/ai-agent-workflow/SKILL.md`.
 The pinned, checksum-verified workflow source is
 `~/.local/share/ai-agent-workflow/releases/v2.2.0/` (KonohaDerek/ai-agent-workflow release v2.2.0).
 Read that release's `AGENTS.md`, `routing/policy.json`, and the current-phase skill
 under its `.agents/skills/`; paths in the shared skill refer to that release,
 not to this application repository. Run shared `aaw` commands with that release's
 `scripts` on PYTHONPATH. Never substitute a dirty development checkout for the release.
-If the pinned release is unavailable on another machine, report setup as missing;
-do not silently skip the workflow or invent successful checks.
+If the pinned release is unavailable, report it as missing and keep following the
+overlay's flow; never invent successful checks.
 
 Keep all existing repository/product instructions. The shared workflow supplements
 rather than replaces them. User authorization and stricter safety/project constraints
@@ -33,9 +35,10 @@ still apply. A plan, issue, or panel does not authorize unrelated external actio
 - When assigning implementation work, keep the assignment and its worktree/branch,
   issue, validation and PR evidence in the project's conversation. Herdr Spaces/panels
   are visibility surfaces, not a replacement for Git isolation or permission checks.
-- After a merge, the flow deletes that task's worktree and its local and remote
-  branches automatically. Deleting anything else, including other branches,
-  worktrees or data, still needs the user's decision.
+- After a merge, the flow deletes that task's own worktree and its local and remote
+  branches automatically, once they are checked to be merged and to hold no
+  uncommitted or unpushed work. Never delete a dirty, unverified or orphaned
+  worktree or branch, an unpushed commit, or anything else without the user's decision.
 
 This is instruction-based integration, not an enforcement hook.
 
