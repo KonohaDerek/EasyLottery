@@ -1,7 +1,9 @@
 ---
 name: ai-agent-workflow
-description: Plan and review cross-platform agent work with confirm-first routing, safe model selection, PR evidence, and release synchronization.
+description: Shared ai-agent-workflow checks, PR evidence and release synchronization. The personal workflow overlay defines the development flow and wins where this skill conflicts with it.
 ---
+
+Read `.agents/personal-workflow-overlay.md` first; it is this project's development flow and wins where this skill conflicts with it.
 
 <!-- aaw:managed:start -->
 ## Operating mode

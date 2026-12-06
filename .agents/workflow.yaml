@@ -66,6 +66,8 @@ verification:
     - security_performance_concurrency_risks
 
 safety:
+  # The overlay's verified post-merge cleanup of the task's own clean, merged worktree and
+  # branches is not a destructive_operation. Every other deletion still needs approval.
   require_human_approval_for:
     - production_change
     - destructive_operation

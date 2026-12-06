@@ -67,7 +67,9 @@ clarify the requirement → plan from two angles → OpenSpec → split into tic
   stand in for the other.
 - The orchestrator rules on every finding. The fix report records each one as
   fixed, ruled not-fixed with the reason, or moved to a linked follow-up issue;
-  a finding is unresolved until one of these is recorded.
+  a blocking finding is unresolved until one of these is recorded.
+  Non-blocking findings listed by the approving reviews of the last round go
+  into the retro or a follow-up issue; they do not hold the merge.
 - A fix is a new head commit and the next round. At most 3 rounds; if both
   reviews still do not approve, escalate to the user.
 
@@ -78,15 +80,16 @@ Merge without asking only when all of these hold:
 - both reviews of the last round approve the current head SHA;
 - the PR head is still that SHA;
 - CI is green, with no failing or pending check;
-- the PR is mergeable, no finding is unresolved, and the change is not one
-  that needs the user's explicit approval (see Precedence).
+- the PR is mergeable, no blocking finding is unresolved, and the change is
+  not one that needs the user's explicit approval (see Precedence).
 
 A required human approval or other branch protection is escalated, never
 bypassed. After the merge, the task's own worktree and its local and remote
 branches are deleted automatically, once they are checked to be merged and to
 hold no uncommitted or unpushed work. Never delete a dirty, unverified or
 orphaned worktree or branch, an unpushed commit, or anything else without the
-user's decision. A retro is written and posted on the issue, and the issue is
+user's decision. That verified cleanup is not a destructive operation under a
+repo's safety rules; a branch of a PR closed without merging is kept. A retro is written and posted on the issue, and the issue is
 closed automatically. A change to the workflow itself becomes a follow-up issue.
 
 ## Always
