@@ -23,3 +23,4 @@ temp/
 .worktrees/
 src/EasyLotteryAPI/App_Data/
 .devcontainer/local/.env
+.worktree/

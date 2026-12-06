@@ -1,17 +1,9 @@
-version: 1
+version: 2
 language: zh-TW
 
-models:
-  main_default: terra
-  subagent_default: sol
-  trivial: luna
-  complex: sol
-  end_to_end: sol
-  availability:
-    luna: available
-    terra: available
-    sol: available
-    astra: unavailable
+flow:
+  source: .agents/personal-workflow-overlay.md
+  precedence: overlay_wins_on_conflict
 
 skills:
   typesafe_ai:
@@ -31,37 +23,9 @@ skills:
       - Keep credentials server-side.
       - Validate representative cases, thresholds, cost, and latency before release.
 
-routing:
-  enable_jev: true
-  jev_status: available
-  jev:
-    provider: typesafe
-    model: jev-latest
-    credential_environment_variable: TYPESAFE_API_KEY
-    required_for:
-      - task_complexity
-      - agent_routing
-      - parallelism_decision
-      - risk_assessment
-      - verification_level
-      - human_approval_decision
-    record_directory: .agents/decisions
-    input_rules:
-      - Do not send credentials, secrets, production personal data, or unnecessary source code.
-      - Send only the task context necessary for the judgment.
-  fallback_when_jev_unavailable: manual_structured_decision
-  parallel_tasks: true
-  minimum_independent_tasks: 2
-  subagents_require_isolated_worktree: true
-  prohibit_overlapping_file_edits: true
-  default_when_uncertain:
-    main_agent: terra
-    use_subagents: false
-    subagent_model: sol
-
 openspec:
   available: true
-  required_for: [medium, large]
+  required_for: [all]
   required_artifacts:
     - proposal
     - design
@@ -75,37 +39,7 @@ development:
   superpowers:
     status: installed
     source: https://github.com/obra/superpowers
-    skills_available_next_session: true
-    fallback: local_incremental_workflow
-  continuous_execution:
-    enabled_for_approved_native_work: true
-    required_terminal_conditions:
-      - verification_complete
-      - branch_pushed
-      - pull_request_created
-    progress_updates:
-      channel: commentary
-      status_requests_do_not_pause_work: true
-      final_response_requires_terminal_condition: true
-      pre_final_gate:
-        required_state_flags:
-          - verification_complete
-          - branch_pushed
-          - pull_request_created
-        reject_phase_completion_as_terminal: true
-        phase_completion_examples:
-          - task_committed
-          - focused_tests_passed
-          - e2e_test_passed
-        recovery_after_accidental_final: resume_first_incomplete_task_before_reporting
-    resume:
-      on_new_turn: load_current_state_and_resume
-      continue_without_reconfirmation: true
-    interrupt_only_for:
-      - security_sensitive_action
-      - destructive_operation
-      - missing_external_authority
-      - production_change
+    required: false
   rules:
     - Understand the existing code before editing it.
     - Define or update verification before implementation when practical.
@@ -113,16 +47,14 @@ development:
     - Investigate failed tests; never skip them without recording the reason.
     - Inspect the diff after every phase.
     - Do not modify code unrelated to the request.
-    - For approved Native work, do not end the execution turn until every required terminal condition is met or an allowed interruption is recorded.
-    - Treat a progress request as a commentary update and continue the active task immediately afterward.
-    - After a new turn, load the persisted work state and resume approved Native work unless the user has changed the task.
 
 verification:
   required: true
   default_level: unit
   integration_for: [database, redis, rabbitmq, external_api]
   e2e_for: [booking, payment, order, cancellation]
-  record_directory: .agents/verification
+  evidence: [issue_implementation_report, pull_request]
+  history_directory: .agents/verification
   verifier_checks:
     - requirements_implemented
     - acceptance_criteria_covered
@@ -134,11 +66,15 @@ verification:
     - security_performance_concurrency_risks
 
 safety:
+  # The overlay's verified post-merge cleanup of the task's own clean, merged worktree and
+  # branches is not a destructive_operation. Every other deletion still needs approval.
   require_human_approval_for:
     - production_change
     - destructive_operation
     - database_migration
     - security_change
+    - release
+    - deployment
   prohibited_without_explicit_authorization:
     - production_modification
     - data_deletion

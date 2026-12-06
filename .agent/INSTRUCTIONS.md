@@ -2,15 +2,11 @@
 
 ## AI development workflow
 
-Before starting repository work, read `.agents/workflow.md`, `.agents/workflow.yaml`, and
-`.agents/state/current.md`. Apply the persisted workflow on every new agent session, including
-after a Dev Container restart. Keep workflow, decision, plan, verification, and state records in
-the repository; do not rely on session-only instructions.
-
-Jev is enabled through TypeSafe for structured workflow-routing decisions. Use it for task
-complexity, routing, parallelism, risk, verification level, and approval decisions when the
-`TYPESAFE_API_KEY` environment variable is available. Record the typed result in
-`.agents/decisions/`; use the documented manual fallback only if the service is unavailable.
+The development flow is `.agents/personal-workflow-overlay.md` (referenced from `AGENTS.md`); it
+wins where any file below conflicts with it. Before starting repository work, also read
+`.agents/workflow.md` and `.agents/workflow.yaml` for this repository's own checks, verification
+levels and safety rules. `.agents/state/current.md` is a pointer, not task state: a flow run keeps
+its state in its run folder and its evidence on the issue and PR.
 
 When a task needs programmable semantic judgment (for example AI routing, ranking, extraction,
 verification, or uncertainty escalation), load the project-local `typesafe-ai` skill before
