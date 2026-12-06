@@ -47,8 +47,12 @@ A card image MUST be a static PNG, JPEG or WebP, or a static or animated GIF, an
 - Every violation MUST return a typed error, and nothing may be stored.
 
 #### Scenario: Reference animated card is accepted unchanged
-- **WHEN** the admin uploads a 512×768, 8-frame, infinitely looping GIF89a of 2.2 MB
-- **THEN** it is accepted without a resolution warning, the stored bytes have the same SHA-256 as the uploaded file, and the asset records format `gif`, 512×768, 8 frames, loop count 0 and its content hash
+- **WHEN** the admin uploads a card of the v3 reference batch: a 900×1350, 16-frame, infinitely looping GIF89a of about 10 MB
+- **THEN** it is accepted without a resolution warning, the stored bytes have the same SHA-256 as the uploaded file, and the asset records format `gif`, 900×1350, 16 frames, loop count 0 and its content hash
+
+#### Scenario: Low-resolution boundary
+- **WHEN** the admin uploads a synthetic 512×768 GIF (the low-resolution warning threshold, not a reference card)
+- **THEN** it is accepted without a resolution warning
 
 #### Scenario: Recommended and maximum sizes are accepted
 - **WHEN** the admin uploads a 900×1350 GIF with 16 frames, or a 1200×1800 GIF with 31 frames, each under 30 MiB
@@ -143,11 +147,11 @@ The admin MUST be able to import cards into one set from a ZIP whose root holds 
 - **THEN** that item is reported with `import.content_conflict`, and the existing card is unchanged
 
 #### Scenario: Manifest and file disagree
-- **WHEN** a manifest item declares 8 frames and 512×768 but its file has 6 frames, the item's `original_file` hash differs from `source_sha256`, or its file is missing
+- **WHEN** a manifest item declares 16 frames and 900×1350 but its file has 12 frames, the item's `original_file` hash differs from `source_sha256`, or its file is missing
 - **THEN** the item is reported with `import.metadata_mismatch`, `import.source_hash_mismatch` or `import.file_missing`, and only valid items that the admin confirms are committed
 
 #### Scenario: Unsafe archive or invalid number
-- **WHEN** an entry has an absolute path, a `..` segment, a symlink, encryption, a compression ratio over 100:1, or a name that duplicates another after NFC normalization; or a `number` is duplicated, not digits, or belongs to a deleted card
+- **WHEN** an entry has an absolute path, a `..` segment, a symlink, encryption, a compression ratio over 100:1, or a name that duplicates another after NFC normalization; or a `number` is duplicated after normalization (`1` and `"001"`), is neither an integer ≥ 1 nor a digit string, or belongs to a deleted card
 - **THEN** the batch or item is rejected with `import.archive_unsafe`, `import.path_invalid`, `import.number_duplicate`, `import.number_invalid` or `import.serial_retired`
 
 #### Scenario: Unmapped rarity

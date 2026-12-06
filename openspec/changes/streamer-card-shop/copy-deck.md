@@ -379,7 +379,7 @@
 | `catalog.import.fileUnlisted` | {file} 不在 manifest 中，已略過。 |
 | `catalog.import.archiveUnsafe` | ZIP 檔內有不安全或無法讀取的項目（{file}），整批未匯入。 |
 | `catalog.import.pathInvalid` | 檔案路徑 {file} 不安全或不在 ZIP 內。 |
-| `catalog.import.numberInvalid` | 編號 {number} 格式不正確，需為 3 位以上數字。 |
+| `catalog.import.numberInvalid` | 編號 {number} 格式不正確，需為正整數（例如 1 或 001）。 |
 | `catalog.import.numberDuplicate` | 編號 {number} 在 manifest 中重複。 |
 | `catalog.import.serialRetired` | 序號 {serial} 曾被刪除，序號不可重複使用。 |
 | `catalog.import.rarityUnmapped` | 稀有度「{label}」尚未對應。 |

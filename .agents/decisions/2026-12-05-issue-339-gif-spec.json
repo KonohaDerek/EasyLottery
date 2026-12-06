@@ -42,7 +42,7 @@
     ],
     "limits": "(A) bytes: static <=10 MiB, GIF <=30 MiB, ZIP expanded <=1.5 GiB; (B) frame pixels: static <=16,777,216, GIF <=67,108,864 per file, batch <=1,073,741,824; (C) working memory: GIF streaming <=32 MiB, static <=64 MiB, server <=2 decodes, client <=2 animations and <=67,108,864 combined frame pixels. GIF canvas 256-1200 wide, 2:3, max 1200x1800, 1-300 frames, loop <=10 s.",
     "evidence_policy": "Repository evidence keeps aggregate results only: no private NAS absolute paths and no per-asset hashes. The earlier commit 57c8427 is not rewritten.",
-    "historical_snapshot_note": "The two fields below are the round-2 (48d38d5) wording, kept for history only. revision_3 and the canonical decisions.recommended_size / decisions.first_batch supersede them.",
+    "historical_snapshot_note": "The two fields below are the round-2 (48d38d5) wording, kept for history only. revision_3 and the canonical decisions.recommended_size / decisions.first_batch supersede them. All of revision_2, including kept_from_370 (512x768 first batch, NAS v2 manifest fields), is a round-2 snapshot; the current reference batch is handoff v3 (revision_6).",
     "recommended_round2_superseded": "900x1350, 8-16 frames (within all limits: up to 55 frames per file; 50 cards x 16 frames fits the batch budget). 900x1200 is only a 3:4 letterbox container.",
     "first_batch_round2_superseded": "Actual delivered composition 普/閃/金/鑽 = 5/5/5/5. 8/6/4/2 from #369 is recorded only as an unconfirmed future-batch target, not artwork and not draw odds; no regeneration or relabelling."
   },
@@ -67,5 +67,15 @@
       "recommended_size": "900x1350 native 2:3; 900x1200 only a 3:4 letterbox container"
     },
     "unchanged": "30 MiB GIF limit, ZIP import, static watermarked wallpaper, ten-card XDEP to #340/#341/#342/#343/#362, original assets untouched, git history not rewritten"
+  },
+  "revision_6": {
+    "date": "2026-12-06",
+    "trigger": "Derek rejected the v2 artwork; the first batch was regenerated as NAS handoff v3 (folder renamed 蝕引魂人 -> 月蝕引魂人)",
+    "decisions": {
+      "first_batch": "v3: 20 GIFs, 900x1350 native 2:3, 12-16 frames, 1.44 s loop, 5/5/5/5 kept byte-for-byte; 165,090,654 GIF bytes and 364,500,000 frame pixels in total",
+      "import": "ZIP import accepts both the v2 and v3 manifest shapes (card_name or card_title, optional loop_count, 普卡-style rarity labels, integer or digit-string number normalized to 3+ digits)"
+    },
+    "superseded": "v2 (512x768, 8 frames, 40,505,247 bytes, 62,914,560 frame pixels) is history only",
+    "unchanged": "next batch 8/6/4/2 composition (not odds), 900x1350 recommended, 900x1200 letterbox only, all limits, ten-card XDEP, assets untouched, git history not rewritten"
   }
 }

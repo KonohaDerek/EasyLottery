@@ -89,7 +89,7 @@ Card editor (`/card-shop/cards/:id`, or `new?set=`), two columns on ≥md and st
 
 **Acceptance.**
 - [ ] An 11 MB PNG and a 31,457,281-byte GIF are each rejected client-side with `catalog.image.tooLarge` and server-side with a typed error. A 20 MB GIF within the other limits is accepted.
-- [ ] A 512×768, 8-frame, infinitely looping GIF is accepted without a low-resolution warning. The stored asset's SHA-256 equals the selected file's, and the editor shows 「GIF・512×768・8 幀・無限循環」.
+- [ ] A synthetic 512×768, 8-frame, infinitely looping GIF (the low-resolution threshold; the reference batch is v3 900×1350) is accepted without a low-resolution warning. The stored asset's SHA-256 equals the selected file's, and the editor shows 「GIF・512×768・8 幀・無限循環」.
 - [ ] A 900×1350 16-frame GIF and a 1200×1800 31-frame GIF are accepted.
 - [ ] Each of these is rejected with its own error message, and nothing is stored: a 301-frame GIF, a 3:4 GIF (900×1200), a 1201 px wide GIF, a 900×1350 GIF with 56 frames (cumulative frame pixels), an APNG and an animated WebP.
 - [ ] A PNG, a JPEG and a WebP each still upload, both with and without the 2:3 crop. The no-crop version displays letterboxed.

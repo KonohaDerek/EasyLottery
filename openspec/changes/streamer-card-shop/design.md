@@ -98,7 +98,7 @@ Derived images never replace or change the original. A 3:4 legacy slot shows the
 - Fallback order: when reduced motion is on, or the decoder or network fails, show the static poster or thumbnail. If that also fails, show a placeholder.
 - Reduced motion sources: `prefers-reduced-motion`, the OS setting in the App, and in OBS the overlay URL `motion=static|full` (default `full`). OBS has no reduced-motion media query. Under reduced motion a play control is offered.
 - Fallback never changes ownership or draw results.
-- Client live budget (C): at most 2 animations play at the same time in one view, and their combined frame pixels must stay ≤ 67,108,864. If two cards would exceed that, only the focused card plays. Two reference cards total 6,291,456.
+- Client live budget (C): at most 2 animations play at the same time in one view, and their combined frame pixels must stay ≤ 67,108,864. If two cards would exceed that, only the focused card plays. Two v3 reference cards (900×1350, 16 frames) total 38,880,000.
 - A legacy 3:4 container shows the 2:3 card with `contain` and empty left and right margins of 1/18 of the container width each (about 5.6%). It never crops.
 - Android wallpaper export uses a static composited frame at device resolution with the existing viewer watermark. There is no animated wallpaper, and capture protection is unchanged.
 - Acceptance targets: Android phase one and iOS Safari web. Native iOS stays deferred (D8).
@@ -120,7 +120,7 @@ Derived images never replace or change the original. A 3:4 legacy slot shows the
 **ZIP manifest import.** The streamer uploads one ZIP whose root contains `manifest.json`. The ZIP is staged with resumable chunks of ≤ 16 MiB, so no single request carries the whole archive. The server validates everything, shows a preview with a per-item report, and creates drafts atomically only after the streamer confirms. There is no NAS mount, and nothing is published automatically.
 
 *Supported manifest: the actual NAS v2 and v3 fields.* The two handoffs use different shapes, and both must import.
-- Top level: a `cards` list. v2 also has `version`, `card_size`, `frame_count`, `loop`, `rarity_counts` and `created_at`; v3 has only `character_name` and `character_reference_sha256`. Top-level totals are optional, but when present they must match the card list.
+- Top level: a `cards` list. v2 also has `version`, `card_size`, `frame_count`, `loop`, `rarity_counts` and `created_at`; v3 has only `character_name` and `character_reference_sha256` (which v3 also repeats on every card). Top-level totals are optional, but when present they must match the card list.
 - Per card, required: `number`, `rarity`, `file`, `width`, `height`, `frames`, `loop`, `source_sha256`, and a name from `card_name` (v2) or `card_title` (v3). Optional: `original_file`, and `loop_count` (v3; 0 means infinite and must match the file's NETSCAPE loop count).
 - Kept as read-only metadata: `character_name`, `outfit`, `pose`, `expression`, `scene`, `location`, `shot_type`, `rarity_effect`, `source_kind`, `character_reference_sha256`, `replaces_v1`. Unknown fields are ignored.
 
@@ -135,7 +135,8 @@ Derived images never replace or change the original. A 3:4 legacy slot shows the
 - Entries the manifest does not reference are listed as ignored warnings and never decoded or executed. In v3 these are `README.md`, `build_cards.py` and `contact_sheets/`; in v2 they were `contact_sheets/` and `replaced_sources/`.
 
 *Numbering and rarity.*
-- The serial is `{SETCODE}-{number}`, where `number` has 3 or more digits and is unique in the manifest.
+- `number` may be a JSON integer ≥ 1 (v3 uses 1…20) or a digit string (v2 uses "001"…"020"). It is normalized to a zero-padded string of at least 3 digits, and uniqueness is checked on the normalized value, so `1` and `"001"` collide. Anything else (0, negative, fractional, non-digit text) is `import.number_invalid`.
+- The serial is `{SETCODE}-{normalized number}`, for example `SOUL-001`.
 - The number of a deleted card is rejected, because serials are never reused. After the import, the set's auto-serial counter moves past the highest imported number.
 - Each rarity label maps to a tier by display name or code. A label that is a tier name plus the suffix 卡 (v3 uses 普卡/閃卡/金卡/鑽卡) also matches that tier. Unmapped labels block their items until the streamer maps them explicitly.
 
