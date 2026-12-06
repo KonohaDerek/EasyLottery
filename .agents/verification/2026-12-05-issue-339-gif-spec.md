@@ -8,6 +8,7 @@
 - Round 3: Derek confirmed 900×1200 and first-batch 8/6/4/2 in a separate conversation (and asked that the artwork be kept). This conflicts with the delivered 512×768 2:3 artwork at 5/5/5/5 and is pending Derek's decision. All original assets are kept unchanged (design D6).
 - Round 5: Derek approved (2026-12-05 17:00 Taipei): the first 20 delivered GIFs stay 5/5/5/5; the next 20-card batch is 8/6/4/2 (composition, not odds); new faces are 900×1350 native 2:3; 900×1200 is only a 3:4 letterbox container. The conflict is resolved and the design records it as final.
 - Round 6 (2026-12-06): Derek rejected the v2 artwork and had the first batch regenerated as handoff v3; the NAS folder was renamed from 蝕引魂人 to 月蝕引魂人. The design now points at v3. The v2 check below is kept as history. The v3 manifest has a different shape from v2 (no `version`/`card_size`/`rarity_counts`, `card_title` instead of `card_name`, new `loop_count`, rarity labels 普卡/閃卡/金卡/鑽卡), so the ZIP import spec now accepts both shapes and matches a trailing 卡.
+- Round 7 (2026-12-06): the D6 batch-budget table still showed the v2 totals. It now shows v3 (20 GIFs 165,090,654 bytes, 364,500,000 frame pixels, whole handoff 52 files 226,767,840 bytes), with the v2 totals kept as a labelled history line. Re-check of the NAS manifest and GIFs (read-only, same parser) gave identical results; the folder had gained only a Finder `.DS_Store` (6,148 bytes), which is not part of the handoff.
 
 ## Reference handoff v3 (NAS, read-only, not committed)
 

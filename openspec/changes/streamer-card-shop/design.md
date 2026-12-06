@@ -149,15 +149,17 @@ Derived images never replace or change the original. A 3:4 legacy slot shows the
 
 *Batch budgets.*
 
-| Budget | Limit | Reference batch |
+| Budget | Limit | Current reference batch: handoff v3 (re-checked read-only 2026-12-06) |
 | --- | --- | --- |
 | Cards | ≤ 50 | 20 |
 | Archive entries | ≤ 1000 | |
-| (A) Expanded ZIP payload | ≤ 1.5 GiB (1,610,612,736 bytes, i.e. 50 × 30 MiB) | GIFs total 40,505,247 bytes; the whole folder, originals included, expands to 120,540,141 bytes in 49 files (about 0.11 GiB) |
-| (A) Each referenced media or original entry | ≤ 30 MiB | |
-| (B) Cumulative frame pixels | ≤ 1,073,741,824 (50 recommended cards at 900×1350 × 16 frames = 972,000,000) | 62,914,560 |
+| (A) Expanded ZIP payload | ≤ 1.5 GiB (1,610,612,736 bytes, i.e. 50 × 30 MiB) | 20 GIFs total 165,090,654 bytes; the whole handoff, originals included, expands to 226,767,840 bytes in 52 files (about 0.21 GiB) |
+| (A) Each referenced media or original entry | ≤ 30 MiB | largest GIF 10,267,462 bytes |
+| (B) Cumulative frame pixels | ≤ 1,073,741,824 (50 recommended cards at 900×1350 × 16 frames = 972,000,000) | 364,500,000 (20 cards at 900×1350, 12–16 frames) |
 | (C) Server live memory | At most 2 decodes at a time, with buffers released between items: ≤ 128 MiB peak | |
 | Processing time | ≤ 10 minutes | |
+
+History: the rejected v2 handoff (512×768, 8 frames) totalled 40,505,247 GIF bytes, 120,540,141 bytes in 49 files and 62,914,560 frame pixels. Those numbers are no longer the reference. A ZIP made with macOS Finder may also contain `.DS_Store` or `__MACOSX/` entries; they are unreferenced, so they are ignored warnings like any other.
 
 **Publication to the Hub.**
 - Original, poster and thumbnail objects use tenant-scoped, versioned identifiers, with metadata: media type, width, height, animated flag, frame count, loop duration, loop count, byte size, `content_sha256`, effect mode.
