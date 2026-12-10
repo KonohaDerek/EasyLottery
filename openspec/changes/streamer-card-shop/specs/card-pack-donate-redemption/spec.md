@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Email-gated Donate card-pack activity
-A Donate card-pack activity MUST require an email address, explicit consent, and an 18+ declaration before the donation can trigger a paid draw. The flow MUST NOT claim guardian consent in Wave 1.
+A Donate card-pack activity MUST require an email address, explicit consent, and an 18+ declaration before the donation can trigger a paid draw. The flow MUST NOT claim guardian consent in Wave 1. [XDEP] The "exactly one card is drawn" wording below is superseded by the 2026-12-05 decision of 10 cards per pack. #342 updates the redemption and code transaction details for the 10 results, with #340 owning the draw. This change decides no odds, supply or duplicate-card policy.
 
 #### Scenario: Donation without email
 - **WHEN** a donation for a card-pack activity has no email or no consent

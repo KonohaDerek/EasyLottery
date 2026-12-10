@@ -12,7 +12,7 @@ A card pack MUST reference one card set, a streamer-provided cover image, and ra
 - **THEN** its rarity odds are visible on the public shop page
 
 ### Requirement: One-card auditable draw
-Opening a pack MUST draw exactly one card using a cryptographic RNG by the immutable odds version shown to the viewer, reserve a new card instance, and record the draw and odds version atomically.
+Opening a pack MUST draw exactly one card using a cryptographic RNG by the immutable odds version shown to the viewer, reserve a new card instance, and record the draw and odds version atomically. [XDEP] The one-card-per-pack wording in this requirement and its scenarios is superseded by the 2026-12-05 decision of 10 cards per pack. #340 updates the draw transaction details (ten ordered instances reserved atomically, no partial pack), with #362 handling the audit records. This change decides no odds, supply or duplicate-card policy.
 
 #### Scenario: Draw distribution
 - **WHEN** a pack with weights N=70, R=25, SR=5 is drawn 100,000 times in a test
