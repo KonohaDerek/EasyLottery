@@ -272,6 +272,14 @@ public sealed class YamlActivityResultsDocumentRepository : YamlDocumentReposito
     }
 }
 
+public sealed class YamlCoreLotteryStageDocumentRepository : YamlDocumentRepositoryBase<CoreLotteryStageYamlDocument>
+{
+    public YamlCoreLotteryStageDocumentRepository(IConfiguration configuration, IHostEnvironment environment, IStorageGateProvider storageGates)
+        : base(configuration, environment, storageGates, "core-lottery-stage.yaml")
+    {
+    }
+}
+
 public sealed class YamlInteractionsDocumentRepository : YamlDocumentRepositoryBase<InteractionsYamlDocument>, IInteractionsYamlDocumentRepository
 {
     public YamlInteractionsDocumentRepository(IConfiguration configuration, IHostEnvironment environment, IStorageGateProvider storageGates)

@@ -17,6 +17,8 @@ namespace EasyLotteryDomain.Models.Config
 
         public List<ActivityResultRecord> ActivityResults { get; set; } = new();
         public List<CoreLotteryDrawRecord> CoreLotteryDrawRecords { get; set; } = [];
+        /// <summary>SQLite provider only; the YAML provider keeps the stage in its own file.</summary>
+        public CoreLotteryStage? CoreLotteryStage { get; set; }
 
         public List<DrawingRulePreset> DrawingRulePresets { get; set; } = new();
 
