@@ -9,7 +9,9 @@ public sealed class HubLinkSettingsService(
     IDataProtectionProvider dataProtectionProvider,
     CardHubClient hubClient)
 {
-    private readonly IDataProtector _protector = dataProtectionProvider.CreateProtector("EasyLottery.CardHub.SiteClientSecret.v1");
+    internal const string SecretProtectorPurpose = "EasyLottery.CardHub.SiteClientSecret.v1";
+
+    private readonly IDataProtector _protector = dataProtectionProvider.CreateProtector(SecretProtectorPurpose);
 
     public async Task<HubLinkResponse> ReadAsync(CancellationToken cancellationToken)
     {

@@ -1,8 +1,14 @@
+using System.Security.Cryptography;
 using EasyLotteryApi.Interactions;
+using EasyLotteryApi.Shop;
 using EasyLotteryApplication.Settings;
 using EasyLotteryDomain.Models.Config;
 using EasyLotteryDomain.Services;
 using EasyLotteryInfrastructure.Settings;
+using EasyLotteryInfrastructure.Shop;
+using EasyLotteryInfrastructure.Storage;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Options;
 
 namespace EasyLotteryApi.Activities.LotteryDraws.ChatAnnouncements;
 
@@ -16,7 +22,11 @@ public sealed record PreparedChatAnnouncement(
     ChatAnnouncementRendering Rendering,
     string IdempotencyKey,
     string? BlockReason,
-    ChatAnnouncementAttempt? ExistingAttempt);
+    ChatAnnouncementAttempt? ExistingAttempt)
+{
+    public string PreviewDigest => ChatAnnouncementTemplate.PreviewDigest(
+        Record.DrawId, Limit.Platform, DestinationId, Rendering.TemplateVersion, Rendering.Text);
+}
 
 /// <param name="Claimed">True only for the request that moved the attempt to sending and called the adapter.</param>
 /// <param name="ConflictReason">Set when the stored pending attempt cannot be sent for this request; the adapter was not called.</param>
@@ -28,6 +38,10 @@ public sealed class ChatAnnouncementService(
     ChatAnnouncementAttemptRepository attempts,
     PlatformConnectionService connections,
     IInteractionsYamlDocumentRepository interactions,
+    IEasyLotteryConfigRepository settings,
+    SqliteHubLinkRepository hubLinks,
+    IDataProtectionProvider dataProtection,
+    IOptions<StorageProviderOptions> storageOptions,
     IEnumerable<IChatAnnouncementAdapter> adapters,
     IConfiguration configuration,
     TimeProvider timeProvider,
@@ -74,9 +88,7 @@ public sealed class ChatAnnouncementService(
         var record = await draws.FindAsync(drawId, cancellationToken);
         if (record is null) return null;
 
-        var interactionDocument = await interactions.ReadAsync(cancellationToken);
-        var secrets = interactionDocument.PlatformConnections.SelectMany(connection => new[] { connection.ApiKey, connection.AccessToken });
-        var rendering = ChatAnnouncementTemplate.Render(template, record, limit, secrets);
+        var rendering = ChatAnnouncementTemplate.Render(template, record, limit, await ConfiguredCredentialsAsync(cancellationToken));
         var key = ChatAnnouncementTemplate.IdempotencyKey(drawId, limit.Platform, destinationId, rendering.TemplateVersion);
         var existing = (await attempts.ListForDrawAsync(drawId, cancellationToken)).FirstOrDefault(attempt => attempt.IdempotencyKey == key);
         var blockReason = BlockReason(limit.Platform, destinationId, await connections.ListAsync(cancellationToken));
@@ -133,6 +145,43 @@ public sealed class ChatAnnouncementService(
         var completed = await attempts.CompleteAsync(attempt.AttemptId, status, reasonCode, providerMessageId, CancellationToken.None) ?? attempt;
         Log(completed, completed.Status, completed.ReasonCode);
         return completed;
+    }
+
+    /// <summary>Every API key, token, password and signing secret the app reads, wherever it is configured.</summary>
+    private async Task<IReadOnlyList<string>> ConfiguredCredentialsAsync(CancellationToken cancellationToken)
+    {
+        var credentials = new List<string?>
+        {
+            configuration["YouTubeApi:ApiKey"],
+            configuration["Interactions:Twitch:ClientSecret"],
+            configuration["Security:AdminToken:SigningKey"]
+        };
+        credentials.AddRange((await interactions.ReadAsync(cancellationToken)).PlatformConnections
+            .SelectMany(connection => new[] { connection.ApiKey, connection.AccessToken }));
+
+        var system = (await settings.ReadAsync(cancellationToken)).SystemSettings;
+        credentials.AddRange([system.YouTube.ApiKey, system.OpenAIKey, system.MailDelivery.SmtpPassword]);
+        var donation = system.DonationIntegration;
+        foreach (var provider in new[] { donation.Ecpay, donation.NewebPay, donation.OenTw, donation.TwitchBits }.OfType<DonationProviderSettings>())
+        {
+            credentials.AddRange([provider.ApiKey, provider.SecretKey, provider.AccessToken]);
+            foreach (var connection in new[] { provider.Testing, provider.Production }.OfType<DonationProviderConnectionSettings>())
+                credentials.AddRange([connection.ApiKey, connection.SecretKey, connection.AccessToken]);
+        }
+
+        if (storageOptions.Value.NormalizedProvider == "sqlite" && await hubLinks.ReadAsync(cancellationToken) is { } hubLink)
+        {
+            try
+            {
+                credentials.Add(dataProtection.CreateProtector(HubLinkSettingsService.SecretProtectorPurpose).Unprotect(hubLink.EncryptedSecret));
+            }
+            catch (CryptographicException)
+            {
+                // An unreadable secret is one the app cannot use either.
+            }
+        }
+
+        return credentials.OfType<string>().Where(value => !string.IsNullOrWhiteSpace(value)).ToList();
     }
 
     /// <summary>Checked in contract order; the first failing reason wins.</summary>

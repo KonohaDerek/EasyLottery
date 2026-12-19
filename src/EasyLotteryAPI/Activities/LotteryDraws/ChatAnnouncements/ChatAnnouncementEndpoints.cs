@@ -39,10 +39,12 @@ internal static class ChatAnnouncementEndpoints
             if (prepared is null) return Results.NotFound(DrawNotFound);
 
             var rendering = prepared.Rendering;
+            // Text holding a private identity or a credential is never shown back; only the error codes are.
+            var text = rendering.HasSensitiveContent ? null : rendering.Text;
             return Results.Ok(new ChatAnnouncementPreviewResponse(
                 drawId, limit.Platform, prepared.DestinationId, prepared.Record.WinnerDisplayName, prepared.Record.PrizeName,
-                rendering.Text, ChatAnnouncementTemplate.TextLength(rendering.Text), limit.MaxLength, rendering.TemplateVersion, prepared.IdempotencyKey,
-                rendering.Errors, prepared.BlockReason, prepared.ExistingAttempt));
+                text, text is null ? 0 : ChatAnnouncementTemplate.TextLength(text), limit.MaxLength, rendering.TemplateVersion, prepared.IdempotencyKey,
+                rendering.Errors.Count == 0 ? prepared.PreviewDigest : null, rendering.Errors, prepared.BlockReason, prepared.ExistingAttempt));
         }).RequireRateLimiting("sensitive");
 
         app.MapPost("/api/lottery-draw-records/{drawId:guid}/announcements", async (
@@ -63,6 +65,9 @@ internal static class ChatAnnouncementEndpoints
             if (prepared.ExistingAttempt is { Status: not ChatAnnouncementStatus.Pending } existing) return Results.Ok(existing);
             if (prepared.BlockReason is not null)
                 return Results.Conflict(new { error = "此目的地目前無法送出公告。", blockReason = prepared.BlockReason });
+            // The host confirms the text the preview showed; if the draw, template or destination changed since, nothing is sent.
+            if (!string.Equals(request.PreviewDigest, prepared.PreviewDigest, StringComparison.Ordinal))
+                return Results.Conflict(new { error = "公告內容和預覽不同，請重新預覽確認後再送出。", conflictReason = "preview_stale" });
 
             var sent = await service.SendAsync(prepared);
             if (sent.ConflictReason is not null)
@@ -123,7 +128,8 @@ internal static class ChatAnnouncementEndpoints
         Results.BadRequest(new { error = "公告平台、目的地或模板格式無效。", errors = Array.Empty<ChatAnnouncementTemplateError>() });
 }
 
-internal sealed record ChatAnnouncementRequest(string? Platform, string? DestinationId, string? Template);
+/// <param name="PreviewDigest">From the preview the host confirmed; required to send, ignored by preview.</param>
+internal sealed record ChatAnnouncementRequest(string? Platform, string? DestinationId, string? Template, string? PreviewDigest = null);
 
 internal sealed record ChatAnnouncementDestinationsResponse(
     IReadOnlyList<ChatAnnouncementDestination> Destinations,
@@ -136,11 +142,12 @@ internal sealed record ChatAnnouncementPreviewResponse(
     string DestinationId,
     string WinnerDisplayName,
     string PrizeName,
-    string Text,
+    string? Text,
     int Length,
     int MaxLength,
     string TemplateVersion,
     string IdempotencyKey,
+    string? PreviewDigest,
     IReadOnlyList<ChatAnnouncementTemplateError> Errors,
     string? BlockReason,
     ChatAnnouncementAttempt? ExistingAttempt);

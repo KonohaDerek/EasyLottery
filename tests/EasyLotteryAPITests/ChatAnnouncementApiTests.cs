@@ -6,9 +6,12 @@ using System.Text;
 using System.Text.Json;
 using EasyLotteryApi.Activities.LotteryDraws.ChatAnnouncements;
 using EasyLotteryApi.Security;
+using EasyLotteryApi.Shop;
 using EasyLotteryApplication.Settings;
 using EasyLotteryDomain.Models.Interactions;
 using EasyLotteryInfrastructure.Settings;
+using EasyLotteryInfrastructure.Shop;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -207,7 +210,7 @@ public sealed class ChatAnnouncementApiTests
         var (stale, _) = await factory.Services.GetRequiredService<ChatAnnouncementAttemptRepository>().GetOrCreatePendingAsync(
             new ChatAnnouncementAttemptDraft(DrawId, "Mock", "mock-room", ExpectedVersion(Template), "恭喜 合成觀眾 抽中 合成禮盒！"));
 
-        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body());
+        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", await PreviewedAsync(client, Body()));
 
         Assert.AreEqual(HttpStatusCode.Created, send.StatusCode);
         var attempt = await ReadJsonAsync(send);
@@ -287,7 +290,7 @@ public sealed class ChatAnnouncementApiTests
         var (stale, _) = await factory.Services.GetRequiredService<ChatAnnouncementAttemptRepository>().GetOrCreatePendingAsync(
             new ChatAnnouncementAttemptDraft(DrawId, "Mock", "mock-room", ExpectedVersion(Template), "恭喜 舊名字 抽中 舊禮盒！"));
 
-        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body());
+        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", await PreviewedAsync(client, Body()));
 
         Assert.AreEqual(HttpStatusCode.Conflict, send.StatusCode);
         Assert.AreEqual("pending_text_mismatch", (await ReadJsonAsync(send)).GetProperty("conflictReason").GetString());
@@ -496,7 +499,8 @@ public sealed class ChatAnnouncementApiTests
     {
         using var directory = new TestDirectory();
         var adapter = new ScriptedChatAdapter { ReconcileResult = new ChatAnnouncementDeliveryResult.Delivered("provider-message-1") };
-        await using var factory = CreateFactory(directory.Path, adapter, sendTimeoutSeconds: 0.5, reconcileGraceSeconds: 1);
+        var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-12-20T00:00:00Z"));
+        await using var factory = CreateFactory(directory.Path, adapter, sendTimeoutSeconds: 0.5, reconcileGraceSeconds: 1, clock: clock);
         using var client = AdminClient(factory);
         await SaveDrawAsync(client);
         var repository = factory.Services.GetRequiredService<ChatAnnouncementAttemptRepository>();
@@ -508,16 +512,139 @@ public sealed class ChatAnnouncementApiTests
         using var inFlight = await client.PostAsync(path, null);
         Assert.AreEqual(HttpStatusCode.Conflict, inFlight.StatusCode);
         // Past the send timeout but inside the grace period, the original adapter call may still be answering.
-        await Task.Delay(TimeSpan.FromSeconds(0.8));
+        clock.Advance(TimeSpan.FromSeconds(1.4));
         using var withinGrace = await client.PostAsync(path, null);
         Assert.AreEqual(HttpStatusCode.Conflict, withinGrace.StatusCode);
         Assert.AreEqual(0, adapter.ReconcileCalls);
 
-        await Task.Delay(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(0.1));
         using var stranded = await client.PostAsync(path, null);
         Assert.AreEqual(HttpStatusCode.OK, stranded.StatusCode);
         Assert.AreEqual("succeeded", (await ReadJsonAsync(stranded)).GetProperty("status").GetString());
         Assert.AreEqual(0, adapter.SendCalls);
+    }
+
+    [TestMethod]
+    public async Task Send_TextChangedSincePreviewIsStaleAndNeverSent()
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var previewedA = await PreviewedAsync(client, Body());
+        // Another admin corrects the prize in the raw YAML editor after the host previewed it.
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        var yaml = await settings.ReadForBrowserAsync(CancellationToken.None);
+        StringAssert.Contains(yaml, "合成禮盒");
+        await settings.SaveBrowserUpdateAsync(yaml.Replace("合成禮盒", "更正禮盒"), CancellationToken.None);
+
+        foreach (var digest in new[] { previewedA.PreviewDigest, null, "not-a-digest" })
+        {
+            using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", previewedA with { PreviewDigest = digest });
+            Assert.AreEqual(HttpStatusCode.Conflict, send.StatusCode, digest ?? "missing");
+            Assert.AreEqual("preview_stale", (await ReadJsonAsync(send)).GetProperty("conflictReason").GetString());
+        }
+        Assert.AreEqual(0, adapter.SendCalls);
+        Assert.AreEqual(0, await CountAttemptsAsync(client));
+
+        var sent = await SendAsync(client, Body(), HttpStatusCode.Created);
+        Assert.AreEqual("恭喜 合成觀眾 抽中 更正禮盒！", sent.GetProperty("text").GetString());
+        Assert.AreEqual(1, adapter.SendCalls);
+    }
+
+    [TestMethod]
+    [DataRow("config:YouTubeApi:ApiKey")]
+    [DataRow("config:Interactions:Twitch:ClientSecret")]
+    [DataRow("config:Security:AdminToken:SigningKey")]
+    [DataRow("settings:youtube")]
+    [DataRow("settings:openai")]
+    [DataRow("settings:smtp")]
+    [DataRow("settings:donation")]
+    [DataRow("settings:donation-legacy")]
+    [DataRow("interactions:access-token")]
+    [DataRow("hub-link")]
+    public async Task Send_TemplateHoldingAnyConfiguredCredentialIsBlockedAndNotEchoed(string source)
+    {
+        const string secret = "syntheticCredential7f3a9c2e5b1d0123456789abcdefg";
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        var configKey = source.StartsWith("config:", StringComparison.Ordinal) ? source["config:".Length..] : null;
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: source == "hub-link",
+            settings: configKey is null ? null : new Dictionary<string, string> { [configKey] = secret });
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        switch (source)
+        {
+            case "settings:youtube":
+                await settings.UpdateAsync(document => document.SystemSettings.YouTube.ApiKey = secret, CancellationToken.None);
+                break;
+            case "settings:openai":
+                await settings.UpdateAsync(document => document.SystemSettings.OpenAIKey = secret, CancellationToken.None);
+                break;
+            case "settings:smtp":
+                await settings.UpdateAsync(document => document.SystemSettings.MailDelivery.SmtpPassword = secret, CancellationToken.None);
+                break;
+            case "settings:donation":
+                await settings.UpdateAsync(document => document.SystemSettings.DonationIntegration.Ecpay.Production.SecretKey = secret, CancellationToken.None);
+                break;
+            case "settings:donation-legacy":
+                await settings.UpdateAsync(document => document.SystemSettings.DonationIntegration.OenTw.AccessToken = secret, CancellationToken.None);
+                break;
+            case "interactions:access-token":
+                var interactions = factory.Services.GetRequiredService<IInteractionsYamlDocumentRepository>();
+                var document = await interactions.ReadAsync();
+                document.PlatformConnections.Add(new PlatformConnectionSettings { Platform = "Twitch", AccessToken = secret, ChannelScope = "synthetic-channel" });
+                await interactions.SaveAsync(document);
+                break;
+            case "hub-link":
+                var protector = factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(HubLinkSettingsService.SecretProtectorPurpose);
+                await factory.Services.GetRequiredService<SqliteHubLinkRepository>().SaveAsync(
+                    new HubLinkRecord("https://hub.example.test", "synthetic-site", protector.Protect(secret), null, null));
+                break;
+        }
+        var template = $"金鑰 {secret}";
+
+        using var preview = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements/preview", Body(template: template));
+        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body(template: template));
+
+        var previewBody = await preview.Content.ReadAsStringAsync();
+        var sendBody = await send.Content.ReadAsStringAsync();
+        Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode);
+        CollectionAssert.Contains(ErrorCodes(JsonDocument.Parse(previewBody).RootElement).ToArray(), "credential");
+        Assert.AreEqual(HttpStatusCode.BadRequest, send.StatusCode);
+        CollectionAssert.Contains(ErrorCodes(JsonDocument.Parse(sendBody).RootElement).ToArray(), "credential");
+        Assert.IsFalse(previewBody.Contains(secret) || sendBody.Contains(secret), previewBody + sendBody);
+        Assert.AreEqual(0, adapter.SendCalls);
+        Assert.AreEqual(0, await CountAttemptsAsync(client));
+    }
+
+    [TestMethod]
+    public async Task Preview_PrivateIdentityIsNeitherRenderedNorEchoedInErrors()
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client, accountId: "viewerAcct42");
+
+        foreach (var template in new[] { "帳號 viewerAcct42", "恭喜 {{viewerAcct42}}" })
+        {
+            using var preview = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements/preview", Body(template: template));
+            using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body(template: template));
+            var previewBody = await preview.Content.ReadAsStringAsync();
+            var sendBody = await send.Content.ReadAsStringAsync();
+            var previewJson = JsonDocument.Parse(previewBody).RootElement;
+
+            CollectionAssert.Contains(ErrorCodes(previewJson).ToArray(), "private_identity", template);
+            Assert.AreEqual(JsonValueKind.Null, previewJson.GetProperty("text").ValueKind, template);
+            Assert.AreEqual(JsonValueKind.Null, previewJson.GetProperty("previewDigest").ValueKind, template);
+            Assert.AreEqual(HttpStatusCode.BadRequest, send.StatusCode, template);
+            Assert.IsFalse(previewBody.Contains("viewerAcct42") || sendBody.Contains("viewerAcct42"), previewBody + sendBody);
+        }
+        Assert.AreEqual(0, adapter.SendCalls);
+        Assert.AreEqual(0, await CountAttemptsAsync(client));
     }
 
     [TestMethod]
@@ -528,8 +655,7 @@ public sealed class ChatAnnouncementApiTests
         await using var factory = CreateFactory(directory.Path, adapter);
         using var client = AdminClient(factory);
         await SaveDrawAsync(client);
-        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body());
-        var attemptId = (await ReadJsonAsync(send)).GetProperty("attemptId").GetGuid();
+        var attemptId = (await SendAsync(client, Body(), HttpStatusCode.Created)).GetProperty("attemptId").GetGuid();
 
         using var settled = await client.PostAsync($"/api/lottery-draw-records/{DrawId:D}/announcements/{attemptId:D}/reconcile", null);
         Assert.AreEqual(HttpStatusCode.Conflict, settled.StatusCode);
@@ -605,9 +731,10 @@ public sealed class ChatAnnouncementApiTests
             await SaveDrawAsync(client);
             recordBefore = await ReadRecordAsync(client);
 
+            var previewed = await PreviewedAsync(client, Body());
             var concurrent = await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
             {
-                using var response = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body());
+                using var response = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", previewed);
                 return (response.StatusCode, Json: await ReadJsonAsync(response));
             }));
             Assert.AreEqual(1, adapter.SendCalls);
@@ -679,16 +806,16 @@ public sealed class ChatAnnouncementApiTests
         Assert.AreEqual(recordBefore, await ReadRecordAsync(reloaded));
     }
 
-    private static async Task AssertBlockedAsync(HttpClient client, object body, string blockReason)
+    private static async Task AssertBlockedAsync(HttpClient client, AnnouncementBody body, string blockReason)
     {
         using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", body);
         Assert.AreEqual(HttpStatusCode.Conflict, send.StatusCode, blockReason);
         Assert.AreEqual(blockReason, (await ReadJsonAsync(send)).GetProperty("blockReason").GetString());
     }
 
-    private static async Task<JsonElement> SendAsync(HttpClient client, object body, params HttpStatusCode[] expected)
+    private static async Task<JsonElement> SendAsync(HttpClient client, AnnouncementBody body, params HttpStatusCode[] expected)
     {
-        using var response = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", body);
+        using var response = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", await PreviewedAsync(client, body));
         var json = await ReadJsonAsync(response);
         Assert.IsTrue(expected.Contains(response.StatusCode), $"{response.StatusCode}: {json}");
         return json;
@@ -737,8 +864,19 @@ public sealed class ChatAnnouncementApiTests
     private static string ExpectedVersion(string template) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(template.Replace("\r\n", "\n"))))[..16].ToLowerInvariant();
 
-    private static object Body(string platform = "Mock", string destinationId = "mock-room", string template = Template) =>
-        new { platform, destinationId, template };
+    private static AnnouncementBody Body(string platform = "Mock", string destinationId = "mock-room", string template = Template) =>
+        new(platform, destinationId, template);
+
+    private sealed record AnnouncementBody(string Platform, string DestinationId, string Template, string? PreviewDigest = null);
+
+    /// <summary>The body a host sends after previewing it: the same input plus the preview's digest.</summary>
+    private static async Task<AnnouncementBody> PreviewedAsync(HttpClient client, AnnouncementBody body)
+    {
+        using var preview = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements/preview", body);
+        var json = await ReadJsonAsync(preview);
+        Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode, json.ToString());
+        return body with { PreviewDigest = json.GetProperty("previewDigest").GetString() };
+    }
 
     private static async Task SaveDrawAsync(HttpClient client, string winnerName = "合成觀眾", string accountId = "synthetic-account-1")
     {
@@ -781,7 +919,9 @@ public sealed class ChatAnnouncementApiTests
         double sendTimeoutSeconds = 5,
         bool enableMockAdapter = false,
         double? reconcileGraceSeconds = null,
-        string? environment = null) =>
+        string? environment = null,
+        TimeProvider? clock = null,
+        IReadOnlyDictionary<string, string>? settings = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             if (environment is not null) builder.UseEnvironment(environment);
@@ -797,8 +937,11 @@ public sealed class ChatAnnouncementApiTests
             builder.UseSetting("Testing:EnableAdminSessionToken", "true");
             builder.UseSetting("Testing:SensitivePermitLimit", "1000");
             builder.UseSetting("Testing:EnableMockChatAnnouncementAdapter", enableMockAdapter ? "true" : "false");
+            foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+                builder.UseSetting(key, value);
             builder.ConfigureTestServices(services =>
             {
+                if (clock is not null) services.AddSingleton(clock);
                 foreach (var registered in new[] { adapter, secondAdapter }.OfType<ScriptedChatAdapter>())
                     services.AddSingleton<IChatAnnouncementAdapter>(registered);
             });
@@ -842,6 +985,13 @@ public sealed class ChatAnnouncementApiTests
             Interlocked.Increment(ref _reconcileCalls);
             return Task.FromResult(ReconcileResult);
         }
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan duration) => _now = _now.Add(duration);
     }
 
     private sealed class TestDirectory : IDisposable
