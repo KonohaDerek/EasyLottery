@@ -34,13 +34,15 @@ public sealed class SqliteConfigStore(
         await using var connection = await OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
         _loadedDocuments.TryGetValue(document, out var baseline);
+        var current = await ReadDocumentAsync(connection, transaction, cancellationToken);
         if (baseline is not null && baseline.DrawingRulesJson == SerializeDrawingRules(document))
         {
             // Legacy load-edit-save callers do not own DrawingRules. Preserve a
             // newer resource update instead of writing their stale full snapshot.
-            var current = await ReadDocumentAsync(connection, transaction, cancellationToken);
             document.DrawingRules = current.DrawingRules;
         }
+        // Only ChatAnnouncementAttemptRepository writes attempts; a caller's stale full snapshot must not drop them.
+        document.ChatAnnouncementAttempts = current.ChatAnnouncementAttempts;
         await WriteDocumentAsync(connection, transaction, document, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (baseline is not null) baseline.DrawingRulesJson = SerializeDrawingRules(document);

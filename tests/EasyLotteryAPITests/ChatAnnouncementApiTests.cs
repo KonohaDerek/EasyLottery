@@ -1,3 +1,4 @@
+using EasyLotteryDomain.Services;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -213,6 +214,27 @@ public sealed class ChatAnnouncementApiTests
         Assert.AreEqual("succeeded", attempt.GetProperty("status").GetString());
         Assert.AreEqual(1, adapter.SendCalls);
         Assert.AreEqual(1, await CountAttemptsAsync(client));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task LegacyFullDocumentSave_KeepsAttemptsWrittenAfterItsLoad(bool sqlite)
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: sqlite);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var store = factory.Services.GetRequiredService<IEasyLotteryConfigStore>();
+        var staleSnapshot = await store.LoadAsync();
+
+        await SendAsync(client, Body(), HttpStatusCode.Created);
+        await store.SaveAsync(staleSnapshot);
+
+        Assert.AreEqual(1, await CountAttemptsAsync(client));
+        await SendAsync(client, Body(), HttpStatusCode.OK);
+        Assert.AreEqual(1, adapter.SendCalls);
     }
 
     [TestMethod]

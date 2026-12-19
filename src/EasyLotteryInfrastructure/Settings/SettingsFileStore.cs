@@ -162,7 +162,10 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
 
     public async Task SaveAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken = default)
     {
-        await SaveSplitDocumentsAsync(document, cancellationToken);
+        await using var gate = await AcquireAllAsync(cancellationToken);
+        // Only ChatAnnouncementAttemptRepository writes attempts; a caller's stale full snapshot must not drop them.
+        document.ChatAnnouncementAttempts = (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts;
+        await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 
     private async Task<T> UpdateAsyncInternal<T>(Func<EasyLotteryConfigDocument, T> update, CancellationToken cancellationToken)
@@ -187,12 +190,6 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
         var activities = await _activitiesRepository.ReadUnsafeAsync(cancellationToken);
         var results = await _resultsRepository.ReadUnsafeAsync(cancellationToken);
         return YamlRepositoryMapper.Merge(settings, activities, results);
-    }
-
-    private async Task SaveSplitDocumentsAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken)
-    {
-        await using var gate = await AcquireAllAsync(cancellationToken);
-        await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 
     private async Task SaveSplitDocumentsUnsafeAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken)
