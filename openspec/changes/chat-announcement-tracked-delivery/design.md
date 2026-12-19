@@ -1,0 +1,87 @@
+# 設計：聊天室公告追蹤送出
+
+## 資料模型
+
+`ChatAnnouncementAttempt`：`AttemptId`（Guid）、`IdempotencyKey`、`DrawId`、`Platform`、`DestinationId`、`TemplateVersion`、`Text`、`Status`、`ReasonCode?`、`ProviderMessageId?`、`CreatedAtUtc`、`UpdatedAtUtc`。
+
+- `TemplateVersion` = 模板文字（換行正規化為 `\n`）UTF-8 SHA-256 前 16 個小寫 hex。
+- `IdempotencyKey` = `{DrawId:D}:{Platform}:{DestinationId}:{TemplateVersion}`。
+- 保存在 `ActivityResultsYamlDocument.ChatAnnouncementAttempts` 與 `EasyLotteryConfigDocument.ChatAnnouncementAttempts`；`YamlRepositoryMapper` 雙向映射，YAML migration 把缺欄位補成空清單。
+- 只保存主持人確認過的公告文字與目的地 ID；不保存憑證、外部帳號 ID 或互動來源。
+
+## 狀態機
+
+| 目前 | 事件 | 下一個 |
+| --- | --- | --- |
+| （無） | 送出請求、未被阻擋 | pending |
+| pending | claim 成功 | sending |
+| sending | adapter Delivered | succeeded |
+| sending | adapter Rejected | failed |
+| sending | 逾時、例外 | unknown |
+| sending／unknown | reconcile 得到 Delivered／Rejected | succeeded／failed |
+| sending／unknown | reconcile 無法判定 | unknown |
+
+`succeeded`、`failed` 為終態。repository 拒絕表外轉移。
+
+## 冪等與併發
+
+repository 的每個操作都在既有序列化 mutation 內（YAML：storage gate；SQLite：`BEGIN IMMEDIATE` transaction）：
+
+1. `GetOrCreatePendingAsync`：同 key 已存在回傳既有紀錄，否則新增 pending。
+2. `TryClaimAsync`：pending → sending 的 compare-and-set，只有成功者可呼叫 adapter。
+3. `CompleteAsync`：依狀態機寫入結果。
+
+1 與 2 之間崩潰留下的 pending 表示 adapter 未被呼叫，下一個同 key 請求可安全 claim。sending 期間崩潰只能 reconcile。
+
+## 模板與檢查
+
+- 變數白名單：`{{winner}}`、`{{prize}}`、`{{entryCount}}`，值只取自伺服器讀出的 `CoreLotteryDrawRecord`。
+- 平台限制：YouTube 200／不可換行、Twitch 500／不可換行、Discord 2000／可換行、Mock 200／不可換行。
+- 拒絕：未知或格式錯誤的 `{{…}}`、空白結果、控制字元（Discord 允許 `\n`）、超長、email 形式字串、紀錄中的外部帳號 ID、互動來源 ID、籤 ID、群組 ID，以及已設定的平台 ApiKey／AccessToken。錯誤訊息不回顯私有值。
+
+## 目的地與阻擋原因
+
+目的地來自 #304 `PlatformConnectionService.ListAsync()`（YouTube、Twitch、Discord，以 `ChannelScope` 為 `DestinationId`），加上已註冊 mock adapter 時的 `Mock`／`mock-room`。阻擋原因依序：
+
+1. `adapter_not_implemented`：平台沒有註冊 adapter（本 change 三個真實平台皆是）。
+2. `destination_missing`：沒有 ChannelScope 或目的地不符。
+3. `connection_not_verified`：#304 狀態不是 `connected`（Mock 由 adapter 自行代表已連線）。
+4. `permission_missing`：adapter `CanSend(destinationId)` 為 false。
+
+被阻擋時不建立 attempt、不呼叫外部服務。同 key 已有非 pending attempt 時直接回傳該 attempt。
+
+## Adapter port
+
+`IChatAnnouncementAdapter`：`Platform`、`CanSend(destinationId)`、`SendAsync(message, ct)`、`ReconcileAsync(message, ct)`。結果為 `Delivered(providerMessageId)` 或 `Rejected(code)`；`ReconcileAsync` 回 null 表示仍無法判定。送出用獨立逾時（`ChatAnnouncements:SendTimeoutSeconds`，預設 10 秒），不綁 client 連線；結果寫入用 `CancellationToken.None`。
+
+`MockChatAnnouncementAdapter` 只在 `Development` 且 `Testing:EnableMockChatAnnouncementAdapter=true` 時註冊；文字含 `[mock:fail]` 回 Rejected、含 `[mock:timeout]` 延遲超過逾時，其餘 Delivered；reconcile 依記憶體中已送出的冪等鍵判定。
+
+## API
+
+全部 `RequireAdmin` + `sensitive` rate limit。
+
+- `GET /api/chat-announcements/destinations`
+- `POST /api/lottery-draw-records/{drawId}/announcements/preview`
+- `POST /api/lottery-draw-records/{drawId}/announcements`：201 新 attempt、200 既有、400 模板錯誤、404 無紀錄、409 阻擋。
+- `GET /api/lottery-draw-records/{drawId}/announcements`
+- `POST /api/lottery-draw-records/{drawId}/announcements/{attemptId}/reconcile`：只接受 sending／unknown，否則 409。
+
+## UI
+
+`LotteryDrawRecordsView.vue` 明細 dialog 加入 `ChatAnnouncementPanel`：目的地選單（含阻擋原因）、模板輸入與變數說明、預覽、取消、送出（只有目前輸入已預覽、無錯誤與阻擋時可按，送出中停用）、attempt 列表與對帳按鈕。
+
+## 測試策略
+
+- Domain（MSTest）：白名單、未知 token、平台長度／換行、控制字元、外洩檢查、TemplateVersion 穩定。
+- API（MSTest + WebApplicationFactory）：401／403、預覽不寫入、阻擋原因、404、並行 20 個送出只呼叫 adapter 一次、Rejected → failed、逾時 → unknown、reconcile、重整查詢、抽獎紀錄位元不變、YAML 與 SQLite。
+- Vitest：狀態／阻擋原因標籤與送出可用性 helper。
+- Playwright（mocked routes）：預覽／取消不送、阻擋、送出、雙擊單一請求、重整後狀態。
+- 真實 app：Development API + mock adapter 手動操作並記錄。
+
+## Observability
+
+送出、claim、完成與 reconcile 以既有 `ILogger` 記錄 attemptId、platform、status、reasonCode，不記錄公告全文或任何憑證。
+
+## Rollback
+
+還原程式即可，無 SQL migration。舊版忽略 `ChatAnnouncementAttempts` 欄位，但再次寫入結果文件時會丟棄 attempt 紀錄；核心抽獎紀錄不受影響。
