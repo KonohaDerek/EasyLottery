@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
 import { ApiError, apiRequest } from "../api/client";
+import ChatAnnouncementPanel from "../components/ChatAnnouncementPanel.vue";
 import { buildCoreLotteryDrawHistoryQuery, type CoreLotteryDrawHistoryPage, type CoreLotteryDrawParticipantPage, type CoreLotteryDrawSummary } from "../core-lottery-records/records";
 
 const filters = reactive({ beforeDate: "", fromDate: "", search: "" });
@@ -210,6 +211,7 @@ onMounted(() => { void loadRecords(); });
               <div><dt>抽獎當下獎項佇列</dt><dd>{{ selectedRecord.ruleSnapshot.prizeQueue.join("、") }}</dd></div>
             </dl>
           </section>
+          <ChatAnnouncementPanel v-if="isDetailOpen" :draw-id="selectedRecord.drawId" />
           <section class="lottery-record-roster" aria-label="完整參與名單">
             <h3>抽獎當下完整參與名單</h3>
             <p>依抽獎時的票券順序保存。已得獎者標示為排除；其他票券列為合格候選。</p>
