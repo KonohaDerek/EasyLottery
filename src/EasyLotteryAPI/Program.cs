@@ -92,6 +92,7 @@ builder.Services.AddSingleton<PlatformConnectionService>();
 builder.Services.AddSingleton<InteractionRoundService>();
 builder.Services.AddSingleton<EligibilitySnapshotService>();
 builder.Services.AddSingleton<InteractionStateBroadcaster>();
+builder.Services.AddSingleton<CoreLotteryStageBroadcaster>();
 builder.Services.AddSingleton<IPlatformConnector, YouTubeChatConnector>();
 builder.Services.AddSingleton<IPlatformConnector, TwitchChatConnector>();
 builder.Services.AddSingleton<IPlatformConnector, DiscordChatConnector>();
@@ -215,12 +216,14 @@ app.MapStorageEndpoints();
 app.MapResultNotificationEndpoints();
 app.MapTunnelEndpoints();
 app.MapLiveDrawSessionEndpoints();
+app.MapCoreLotteryStageEndpoints();
 app.MapPlatformConnectionEndpoints();
 app.MapIdentityLinkEndpoints();
 app.MapInteractionRoundEndpoints();
 app.MapHub<OvertimeHub>("/hubs/overtime");
 app.MapHub<LiveDrawHub>("/hubs/live-draw");
 app.MapHub<InteractionHub>("/hubs/interactions");
+app.MapHub<CoreLotteryStageHub>("/hubs/core-lottery");
 
 // API namespaces never fall through to an HTML application shell. Specific
 // endpoints (including SignalR negotiate/connect) take precedence over these.

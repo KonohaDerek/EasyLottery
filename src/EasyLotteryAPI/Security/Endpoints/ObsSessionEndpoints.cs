@@ -29,6 +29,8 @@ internal static class ObsSessionEndpoints
 
             if (scopes.Count == 0)
                 return Results.BadRequest(new { error = "OBS scope 只能使用 read 或 control。" });
+            if (ObsResourceKinds.ReadOnly.Contains(kind) && scopes.Contains(ObsSessionScope.Control))
+                return Results.BadRequest(new { error = "此 OBS 資源只能簽發唯讀 scope。" });
 
             var issued = tokens.IssueObsToken(kind, request.ResourceId, scopes);
             return Results.Ok(new SessionTokenResponse(issued.Token, issued.ExpiresAtUtc));

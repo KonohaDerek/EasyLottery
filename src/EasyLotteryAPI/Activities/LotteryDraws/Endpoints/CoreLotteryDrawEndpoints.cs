@@ -1,3 +1,4 @@
+using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
 using EasyLotteryDomain.Models.Config;
 using EasyLotteryInfrastructure.Settings;
@@ -111,6 +112,9 @@ internal static class CoreLotteryDrawEndpoints
             RecordCoreLotteryDrawRequest request,
             HttpContext context,
             CoreLotteryDrawHistoryRepository repository,
+            CoreLotteryStageRepository stages,
+            CoreLotteryStageBroadcaster broadcaster,
+            ILoggerFactory loggerFactory,
             ObsSessionAccess sessionAccess) =>
         {
             var denied = ObsSessionAccess.DeniedResult(sessionAccess.RequireAdmin(context.Request));
@@ -122,6 +126,7 @@ internal static class CoreLotteryDrawEndpoints
             {
                 var saved = await repository.SaveAsync(request.DrawId, request.WinnerParticipantId,
                     request.RuleSnapshot, request.Participants, request.PoolSnapshotVersion, context.RequestAborted);
+                if (saved.IsNew) await RevealOnStageAsync(stages, broadcaster, loggerFactory);
                 return saved.IsNew
                     ? Results.Created($"/api/lottery-draw-records/{saved.Record.DrawId:D}", ToSummary(saved.Record))
                     : Results.Ok(ToSummary(saved.Record));
@@ -131,6 +136,23 @@ internal static class CoreLotteryDrawEndpoints
                 return Results.Conflict(new { error = "此抽獎識別碼已對應不同結果，請先查詢紀錄對帳。" });
             }
         }).RequireRateLimiting("sensitive");
+    }
+
+    /// <summary>
+    /// The draw is already saved, so an overlay failure must not turn the response into an unknown outcome; overlays
+    /// still derive the result from the record on their next snapshot.
+    /// </summary>
+    private static async Task RevealOnStageAsync(CoreLotteryStageRepository stages, CoreLotteryStageBroadcaster broadcaster, ILoggerFactory loggerFactory)
+    {
+        try
+        {
+            var snapshot = await stages.RecordRevealAsync();
+            if (snapshot is not null) await broadcaster.PublishAsync(snapshot);
+        }
+        catch (Exception exception)
+        {
+            loggerFactory.CreateLogger(typeof(CoreLotteryDrawEndpoints)).LogWarning(exception, "核心抽獎紀錄已保存，但 OBS 舞台更新失敗。");
+        }
     }
 
     private static CoreLotteryDrawSummary ToSummary(CoreLotteryDrawRecord record) => new(
