@@ -125,6 +125,39 @@ public sealed class CoreLotteryStageHubTests
         }
     }
 
+    [TestMethod]
+    public async Task JoinStage_RevocationClosesTheConnectionAndRejoinReplacesTheTokenWatch()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory);
+            using var admin = AdminClient(factory);
+            var stageId = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid();
+            var tokens = factory.Services.GetRequiredService<ObsSessionTokenService>();
+
+            var shortLived = tokens.IssueObsToken(ObsResourceKind.CoreLottery, stageId.ToString(), [ObsSessionScope.Read], TimeSpan.FromSeconds(2)).Token;
+            await using var rejoined = await JoinAsync(factory, stageId, shortLived);
+            await rejoined.NextAsync();
+            await rejoined.Connection.InvokeAsync("JoinStage", stageId, ReadToken(factory, stageId));
+            await rejoined.NextAsync();
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            Assert.AreEqual(HubConnectionState.Connected, rejoined.Connection.State, "the replaced short-lived token must not close the connection");
+
+            var revocable = ReadToken(factory, stageId);
+            await using var revoked = await JoinAsync(factory, stageId, revocable);
+            await revoked.NextAsync();
+            using var owner = TokenClient(factory, revocable);
+            Assert.AreEqual(System.Net.HttpStatusCode.NoContent, (await owner.DeleteAsync("/api/session")).StatusCode);
+            await revoked.Closed.Task.WaitAsync(TimeSpan.FromSeconds(25));
+            Assert.AreEqual(HubConnectionState.Disconnected, revoked.Connection.State);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
     private static string ReadToken(WebApplicationFactory<Program> factory, Guid stageId) =>
         factory.Services.GetRequiredService<ObsSessionTokenService>()
             .IssueObsToken(ObsResourceKind.CoreLottery, stageId.ToString(), [ObsSessionScope.Read]).Token;

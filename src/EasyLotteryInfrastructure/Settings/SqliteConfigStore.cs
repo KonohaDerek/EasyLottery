@@ -34,13 +34,16 @@ public sealed class SqliteConfigStore(
         await using var connection = await OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
         _loadedDocuments.TryGetValue(document, out var baseline);
+        var current = await ReadDocumentAsync(connection, transaction, cancellationToken);
         if (baseline is not null && baseline.DrawingRulesJson == SerializeDrawingRules(document))
         {
             // Legacy load-edit-save callers do not own DrawingRules. Preserve a
             // newer resource update instead of writing their stale full snapshot.
-            var current = await ReadDocumentAsync(connection, transaction, cancellationToken);
             document.DrawingRules = current.DrawingRules;
         }
+        // No full-document save owns the OBS stage: a stale snapshot or a YAML import
+        // must not bring back a rotated StageId or move Revision backwards.
+        document.CoreLotteryStage = current.CoreLotteryStage;
         await WriteDocumentAsync(connection, transaction, document, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (baseline is not null) baseline.DrawingRulesJson = SerializeDrawingRules(document);

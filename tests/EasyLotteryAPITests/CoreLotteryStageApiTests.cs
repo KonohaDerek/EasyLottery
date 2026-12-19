@@ -224,6 +224,35 @@ public sealed class CoreLotteryStageApiTests
         }
     }
 
+    [TestMethod]
+    public async Task Stage_SqliteFullDocumentSaveCannotRestoreARotatedStageOrChangeSettingsETags()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory, "sqlite");
+            using var admin = AdminClient(factory);
+            await admin.GetAsync("/api/core-lottery/stage");
+            var store = factory.Services.GetRequiredService<EasyLotteryInfrastructure.Settings.SqliteConfigStore>();
+            var stale = await store.LoadAsync();
+            using var etagBefore = await admin.GetAsync("/api/settings/visual-style");
+
+            var rotated = await ReadJsonAsync(await admin.PostAsync("/api/core-lottery/stage/rotate", null));
+            await admin.PutAsJsonAsync("/api/core-lottery/stage/display", new { participantCount = 4, entryCount = 4, currentPrize = "ETag 獎" });
+            using var etagAfter = await admin.GetAsync("/api/settings/visual-style");
+            Assert.AreEqual(etagBefore.Headers.ETag?.Tag, etagAfter.Headers.ETag?.Tag, "stage writes must not change settings ETags");
+
+            await store.SaveAsync(stale);
+            var after = await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"));
+            Assert.AreEqual(rotated.GetProperty("stageId").GetGuid(), after.GetProperty("stageId").GetGuid());
+            Assert.IsTrue(after.GetProperty("revision").GetInt64() > rotated.GetProperty("revision").GetInt64());
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
     private static async Task<List<HttpResponseMessage>> SendWritesAsync(HttpClient client, Guid stageId) =>
     [
         await client.GetAsync("/api/core-lottery/stage"),

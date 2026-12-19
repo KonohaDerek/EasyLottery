@@ -1,5 +1,4 @@
 using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using EasyLotteryApi.Security;
 using EasyLotteryInfrastructure.Settings;
 using Microsoft.AspNetCore.SignalR;
@@ -10,6 +9,9 @@ public sealed class CoreLotteryStageHub : Hub
 {
     public const string StateChangedEvent = "CoreLotteryStageChanged";
     public const string InvalidTokenMessage = "核心抽獎 OBS 憑證無效。";
+    private static readonly object MembershipKey = new();
+    private static readonly TimeSpan RevalidationInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan MinimumRecheck = TimeSpan.FromMilliseconds(200);
     private readonly ObsSessionTokenService _tokens;
     private readonly CoreLotteryStageRepository _stages;
 
@@ -22,27 +24,66 @@ public sealed class CoreLotteryStageHub : Hub
     public async Task JoinStage(Guid stageId, string sessionToken)
     {
         var principal = _tokens.Validate(sessionToken);
-        if (principal is null || !_tokens.CanAccessObs(sessionToken, ObsResourceKind.CoreLottery, stageId.ToString(), ObsSessionScope.Read))
+        if (principal is null || !ObsSessionTokenService.CanAccessObs(principal, ObsResourceKind.CoreLottery, stageId.ToString(), ObsSessionScope.Read))
             throw new HubException(InvalidTokenMessage);
-        await Groups.AddToGroupAsync(Context.ConnectionId, CoreLotteryStageGroups.For(stageId));
-        AbortAtExpiry(principal);
+        var group = CoreLotteryStageGroups.For(stageId);
+        // A rejoin (fresh token or another stage) replaces the earlier membership and its token watch.
+        if (Context.Items.TryGetValue(MembershipKey, out var value) && value is StageMembership previous)
+        {
+            previous.Dispose();
+            if (previous.Group != group) await Groups.RemoveFromGroupAsync(Context.ConnectionId, previous.Group);
+        }
+        await Groups.AddToGroupAsync(Context.ConnectionId, group);
+        Context.Items[MembershipKey] = new StageMembership(group, WatchToken(sessionToken));
         await Clients.Caller.SendAsync(StateChangedEvent, await _stages.FindAsync(stageId, Context.ConnectionAborted));
     }
 
-    /// <summary>Group pushes carry no token, so an expired credential must lose the connection, not just future joins.</summary>
-    private void AbortAtExpiry(ClaimsPrincipal principal)
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (Context.Items.TryGetValue(MembershipKey, out var value) && value is StageMembership membership) membership.Dispose();
+        return base.OnDisconnectedAsync(exception);
+    }
+
+    /// <summary>
+    /// Group pushes carry no token, so a credential that expires or is revoked must lose the connection, not just
+    /// future joins. Revocation is noticed within <see cref="RevalidationInterval"/>.
+    /// </summary>
+    private CancellationTokenSource WatchToken(string sessionToken)
     {
         var context = Context;
-        if (!long.TryParse(principal.FindFirst(JwtRegisteredClaimNames.Exp)?.Value, out var expiresAt))
+        var tokens = _tokens;
+        var watch = CancellationTokenSource.CreateLinkedTokenSource(context.ConnectionAborted);
+        var stopped = watch.Token;
+        _ = Task.Run(async () =>
         {
-            context.Abort();
-            return;
-        }
+            try
+            {
+                while (tokens.Validate(sessionToken) is { } principal
+                    && long.TryParse(principal.FindFirst(JwtRegisteredClaimNames.Exp)?.Value, out var expiresAt))
+                {
+                    var remaining = DateTimeOffset.FromUnixTimeSeconds(expiresAt) - DateTimeOffset.UtcNow;
+                    var delay = remaining < RevalidationInterval ? remaining : RevalidationInterval;
+                    await Task.Delay(delay < MinimumRecheck ? MinimumRecheck : delay, stopped);
+                }
+                context.Abort();
+            }
+            catch (OperationCanceledException)
+            {
+                // Rejoined or disconnected; the newer membership watches its own token.
+            }
+        }, CancellationToken.None);
+        return watch;
+    }
 
-        var remaining = DateTimeOffset.FromUnixTimeSeconds(expiresAt) - DateTimeOffset.UtcNow;
-        var delay = TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 0, int.MaxValue));
-        _ = Task.Delay(delay, context.ConnectionAborted)
-            .ContinueWith(task => { if (!task.IsCanceled) context.Abort(); }, TaskScheduler.Default);
+    private sealed class StageMembership(string group, CancellationTokenSource expiry) : IDisposable
+    {
+        public string Group { get; } = group;
+
+        public void Dispose()
+        {
+            expiry.Cancel();
+            expiry.Dispose();
+        }
     }
 }
 
