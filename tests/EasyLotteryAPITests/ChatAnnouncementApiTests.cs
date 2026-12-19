@@ -357,6 +357,132 @@ public sealed class ChatAnnouncementApiTests
     }
 
     [TestMethod]
+    [DataRow("attempts-read")]
+    [DataRow("staged")]
+    [DataRow("replaced")]
+    public async Task SqliteRestore_HoldsOffASendThatStartsWhileItRuns(string step)
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: true);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        await settings.UpdateAsync(_ => 0, CancellationToken.None);
+        var backupId = settings.ListBackups().First().Id;
+        var store = factory.Services.GetRequiredService<SqliteConfigStore>();
+        Task<JsonElement>? concurrentSend = null;
+        store.RestoreCheckpoint = async current =>
+        {
+            if (current != step || concurrentSend is not null) return;
+            concurrentSend = SendAsync(client, Body(), HttpStatusCode.Created, HttpStatusCode.OK);
+            // The send either finishes without writing or waits on the store's write gate; never write meanwhile.
+            await WaitUntilAsync(() => concurrentSend.IsCompleted || store.WaitingWriters > 0);
+        };
+
+        await settings.RestoreBackupAsync(backupId, CancellationToken.None);
+        var first = await concurrentSend!;
+        var again = await SendAsync(client, Body(), HttpStatusCode.OK);
+
+        Assert.AreEqual(first.GetProperty("attemptId").GetGuid(), again.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual(1, adapter.SendCalls);
+        Assert.AreEqual(1, await CountAttemptsAsync(client));
+    }
+
+    [TestMethod]
+    [DataRow(false, "cancel")]
+    [DataRow(false, "fail")]
+    [DataRow(true, "cancel")]
+    [DataRow(true, "fail")]
+    public async Task Restore_StoppedBeforeTheSwapLeavesLiveDataAndAttemptsUntouched(bool sqlite, string failure)
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: sqlite);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        await settings.UpdateAsync(document => document.SystemSettings.ResultNotificationEmail = "before@example.test", CancellationToken.None);
+        // Each update first backs up the state it replaces, so the newest backup holds "before".
+        await settings.UpdateAsync(document => document.SystemSettings.ResultNotificationEmail = "after@example.test", CancellationToken.None);
+        var backupId = settings.ListBackups().First().Id;
+        var sent = await SendAsync(client, Body(), HttpStatusCode.Created);
+        using var cancellation = new CancellationTokenSource();
+        SetRestoreCheckpoint(factory, sqlite, step =>
+        {
+            if (step != "staged") return Task.CompletedTask;
+            if (failure == "fail") throw new IOException("synthetic disk full");
+            cancellation.Cancel();
+            return Task.CompletedTask;
+        });
+
+        var thrown = await Assert.ThrowsExactlyAsync<Exception>(async () =>
+        {
+            try { await settings.RestoreBackupAsync(backupId, cancellation.Token); }
+            catch (Exception exception) { throw new Exception("restore stopped", exception); }
+        });
+
+        Assert.IsInstanceOfType(thrown.InnerException, failure == "fail" ? typeof(IOException) : typeof(OperationCanceledException));
+        Assert.AreEqual("after@example.test", (await settings.ReadAsync(CancellationToken.None)).SystemSettings.ResultNotificationEmail);
+        var resent = await SendAsync(client, Body(), HttpStatusCode.OK);
+        Assert.AreEqual(sent.GetProperty("attemptId").GetGuid(), resent.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual(1, adapter.SendCalls);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Restore_CancelledAfterTheSwapStillFinishesWithAttempts(bool sqlite)
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: sqlite);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        await settings.UpdateAsync(document => document.SystemSettings.ResultNotificationEmail = "before@example.test", CancellationToken.None);
+        // Each update first backs up the state it replaces, so the newest backup holds "before".
+        await settings.UpdateAsync(document => document.SystemSettings.ResultNotificationEmail = "after@example.test", CancellationToken.None);
+        var backupId = settings.ListBackups().First().Id;
+        var sent = await SendAsync(client, Body(), HttpStatusCode.Created);
+        using var cancellation = new CancellationTokenSource();
+        SetRestoreCheckpoint(factory, sqlite, step =>
+        {
+            if (step == "replaced") cancellation.Cancel();
+            return Task.CompletedTask;
+        });
+
+        await settings.RestoreBackupAsync(backupId, cancellation.Token);
+
+        Assert.AreEqual("before@example.test", (await settings.ReadAsync(CancellationToken.None)).SystemSettings.ResultNotificationEmail);
+        var resent = await SendAsync(client, Body(), HttpStatusCode.OK);
+        Assert.AreEqual(sent.GetProperty("attemptId").GetGuid(), resent.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual(1, adapter.SendCalls);
+    }
+
+    [TestMethod]
+    public async Task YamlPendingTransactionRecovery_KeepsAttemptsSentAfterTheMarker()
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        await settings.UpdateAsync(_ => 0, CancellationToken.None);
+        // A full settings save cancelled after writing its marker leaves it behind, pointing at the pre-save set.
+        await File.WriteAllTextAsync(Path.Combine(directory.Path, "config-backups", "pending-transaction"), settings.ListBackups().First().Id);
+
+        var sent = await SendAsync(client, Body(), HttpStatusCode.Created);
+        await settings.ReadAsync(CancellationToken.None);
+        var resent = await SendAsync(client, Body(), HttpStatusCode.OK);
+
+        Assert.IsFalse(File.Exists(Path.Combine(directory.Path, "config-backups", "pending-transaction")));
+        Assert.AreEqual(sent.GetProperty("attemptId").GetGuid(), resent.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual(1, adapter.SendCalls);
+    }
+
+    [TestMethod]
     public async Task MockAdapter_IsNeverRegisteredOutsideDevelopmentEvenWithTheFlag()
     {
         using var directory = new TestDirectory();
@@ -560,12 +686,29 @@ public sealed class ChatAnnouncementApiTests
         Assert.AreEqual(blockReason, (await ReadJsonAsync(send)).GetProperty("blockReason").GetString());
     }
 
-    private static async Task<JsonElement> SendAsync(HttpClient client, object body, HttpStatusCode expected)
+    private static async Task<JsonElement> SendAsync(HttpClient client, object body, params HttpStatusCode[] expected)
     {
         using var response = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", body);
         var json = await ReadJsonAsync(response);
-        Assert.AreEqual(expected, response.StatusCode, json.ToString());
+        Assert.IsTrue(expected.Contains(response.StatusCode), $"{response.StatusCode}: {json}");
         return json;
+    }
+
+    private static void SetRestoreCheckpoint(WebApplicationFactory<Program> factory, bool sqlite, Func<string, Task> checkpoint)
+    {
+        if (sqlite) factory.Services.GetRequiredService<SqliteConfigStore>().RestoreCheckpoint = checkpoint;
+        else factory.Services.GetRequiredService<SettingsFileStore>().RestoreCheckpoint = checkpoint;
+    }
+
+    /// <summary>Waits for a condition another request makes true; the bound only stops a broken run from hanging.</summary>
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) Assert.Fail("Condition was not reached.");
+            await Task.Delay(5);
+        }
     }
 
     private static async Task<int> CountAttemptsAsync(HttpClient client)

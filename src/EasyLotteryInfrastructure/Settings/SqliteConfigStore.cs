@@ -15,6 +15,15 @@ public sealed class SqliteConfigStore(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ConditionalWeakTable<EasyLotteryConfigDocument, SettingsBaseline> _loadedDocuments = new();
+    // SQLite serializes each transaction, but a restore spans several steps; this keeps every settings and attempt
+    // write in the process out of the whole restore.
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private int _waitingWriters;
+
+    /// <summary>Test seam awaited at each <see cref="SettingsRestoreSteps"/> step while writes are held off.</summary>
+    internal Func<string, Task>? RestoreCheckpoint { get; set; }
+
+    internal int WaitingWriters => Volatile.Read(ref _waitingWriters);
 
     public async Task<EasyLotteryConfigDocument> LoadAsync(CancellationToken cancellationToken = default)
     {
@@ -31,6 +40,7 @@ public sealed class SqliteConfigStore(
 
     public async Task SaveAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken = default)
     {
+        using var gate = await EnterWriteGateAsync(cancellationToken);
         await using var connection = await OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
         _loadedDocuments.TryGetValue(document, out var baseline);
@@ -59,6 +69,7 @@ public sealed class SqliteConfigStore(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(update);
+        using var gate = await EnterWriteGateAsync(cancellationToken);
         await using var connection = await OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
         var document = await ReadDocumentAsync(connection, transaction, cancellationToken);
@@ -68,6 +79,64 @@ public sealed class SqliteConfigStore(
         if (updateDonateSnapshot && donateRepository is not null)
             await donateRepository.SaveSnapshotAsync(document.DonateLotteryActivities, cancellationToken);
         return result;
+    }
+
+    /// <summary>
+    /// Replaces the whole database with a staged copy of a backup. Attempts recorded since the backup are merged into
+    /// the staged copy first, and the live database changes only in the final online-backup step, which SQLite applies
+    /// as one transaction. A cancellation or failure before that step leaves the live database untouched.
+    /// </summary>
+    public async Task RestoreAsync(string stagedPath, Action beforeReplace, CancellationToken cancellationToken)
+    {
+        using var gate = await EnterWriteGateAsync(cancellationToken);
+        List<ChatAnnouncementAttempt> currentAttempts;
+        await using (var live = await OpenAsync(cancellationToken))
+            currentAttempts = (await ReadDocumentAsync(live, null, cancellationToken)).ChatAnnouncementAttempts;
+        await CheckpointAsync(SettingsRestoreSteps.AttemptsRead);
+
+        await using var staged = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = stagedPath, Pooling = false }.ToString());
+        await staged.OpenAsync(cancellationToken);
+        await using (var transaction = staged.BeginTransaction(deferred: false))
+        {
+            var document = await ReadDocumentAsync(staged, transaction, cancellationToken);
+            document.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(currentAttempts, document.ChatAnnouncementAttempts);
+            await WriteDocumentAsync(staged, transaction, document, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        await CheckpointAsync(SettingsRestoreSteps.Staged);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // From here on the restore completes even if the caller goes away.
+        beforeReplace();
+        await using var target = await OpenAsync(CancellationToken.None);
+        await using (var busyTimeout = target.CreateCommand())
+        {
+            busyTimeout.CommandText = "PRAGMA busy_timeout = 30000";
+            await busyTimeout.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+        staged.BackupDatabase(target);
+        await CheckpointAsync(SettingsRestoreSteps.Replaced);
+    }
+
+    private async Task<IDisposable> EnterWriteGateAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _waitingWriters);
+        try
+        {
+            await _writeGate.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waitingWriters);
+        }
+        return new GateRelease(_writeGate);
+    }
+
+    private Task CheckpointAsync(string step) => RestoreCheckpoint?.Invoke(step) ?? Task.CompletedTask;
+
+    private sealed class GateRelease(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
     }
 
     private static async Task<EasyLotteryConfigDocument> ReadDocumentAsync(

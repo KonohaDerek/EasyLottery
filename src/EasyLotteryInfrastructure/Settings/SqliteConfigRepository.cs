@@ -76,16 +76,17 @@ public sealed class SqliteConfigRepository(
 
         var backupPath = Path.Combine(GetBackupDirectory(), id);
         if (!File.Exists(backupPath)) throw new FileNotFoundException("找不到指定的 SQLite 備份。", id);
-        var currentAttempts = (await store.LoadAsync(cancellationToken)).ChatAnnouncementAttempts;
-        CreateBackup();
-        // Pooled connections keep the replaced file open and would go on reading and writing it.
-        SqliteConnection.ClearAllPools();
-        File.Copy(backupPath, _databasePath, overwrite: true);
-        SqliteConnection.ClearAllPools();
-        // A restore rolls settings back, never announcement delivery: an attempt sent after the backup must stay.
-        await store.MutateSettingsAsync(document =>
-            document.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(currentAttempts, document.ChatAnnouncementAttempts),
-            cancellationToken);
+        var stagedPath = $"{_databasePath}.{Guid.NewGuid():N}.restore.tmp";
+        try
+        {
+            File.Copy(backupPath, stagedPath, overwrite: false);
+            // A restore rolls settings back, never announcement delivery: an attempt sent after the backup must stay.
+            await store.RestoreAsync(stagedPath, CreateBackup, cancellationToken);
+        }
+        finally
+        {
+            File.Delete(stagedPath);
+        }
     }
 
     public Task<EasyLotteryConfigDocument> ReadAsync(CancellationToken cancellationToken) => store.LoadAsync(cancellationToken);
