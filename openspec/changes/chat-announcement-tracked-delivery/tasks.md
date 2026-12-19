@@ -17,7 +17,7 @@
 
 ## 4. Vue
 
-- [ ] 4.1 新增 `core-lottery-records/announcements.ts` 型別與 helper，以及 Vitest。
+- [x] 4.1 新增 `core-lottery-records/announcements.ts` 型別與 helper，以及 Vitest。
 - [ ] 4.2 新增 `ChatAnnouncementPanel.vue` 並接入抽獎紀錄明細 dialog（`npm run typecheck`、`npm run test`、`npm run build`）。
 - [ ] 4.3 新增 Playwright spec `tests/e2e/vue-chat-announcement.spec.mjs`。
 
