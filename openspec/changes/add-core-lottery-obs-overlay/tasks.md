@@ -2,22 +2,22 @@
 
 ## 1. 持久化舞台狀態（ticket 1，PR for #307）
 
-- [ ] 1.1 新增 `CoreLotteryStage` 模型，加到兩種設定文件與 YAML mapper；驗證：`dotnet build EasyLottery.generated.sln`。
-- [ ] 1.2 新增 `CoreLotteryStageRepository`（取得或建立、更新顯示資料、倒數、新一輪、輪替）；抽獎紀錄新保存時遞增 revision、清除倒數；驗證：YAML 與 SQLite 重啟後保留的 API 測試。
+- [x] 1.1 新增 `CoreLotteryStage` 模型、獨立 YAML 文件與 SQLite 設定文件欄位；驗證：`dotnet build EasyLottery.generated.sln`。
+- [x] 1.2 新增 `CoreLotteryStageRepository`（取得或建立、更新顯示資料、倒數、新一輪、輪替）；抽獎紀錄新保存時遞增 revision、清除倒數；驗證：YAML 與 SQLite 重啟後保留的 API 測試。
 
 ## 2. 唯讀投影與授權（ticket 1）
 
-- [ ] 2.1 新增 `core-lottery` OBS 資源類型；簽發只接受 `read`；驗證：`POST /api/obs-sessions` 的 control 要求得到 400。
-- [ ] 2.2 管理端點與 OBS 讀取端點；投影白名單；驗證：授權矩陣、投影欄位、揭曉冪等、new-round、rotate 測試。
+- [x] 2.1 新增 `core-lottery` OBS 資源類型；簽發只接受 `read`；驗證：`POST /api/obs-sessions` 的 control 要求得到 400。
+- [x] 2.2 管理端點與 OBS 讀取端點；投影白名單；驗證：授權矩陣、投影欄位、揭曉冪等、new-round、rotate 測試。
 
 ## 3. 即時事件（ticket 1）
 
-- [ ] 3.1 `CoreLotteryStageHub` 與廣播（加入即收 snapshot、到期中止連線、rotate 推 null）；保存抽獎紀錄後廣播；驗證：SignalR hub 測試。
+- [x] 3.1 `CoreLotteryStageHub` 與廣播（加入即收 snapshot、到期中止連線、rotate 推 null）；保存抽獎紀錄後廣播；驗證：SignalR hub 測試。
 
 ## 4. 驗證（ticket 1）
 
-- [ ] 4.1 Playwright 對真實 API 的授權與揭曉流程 spec；驗證：`npm test --prefix tests/e2e`。
-- [ ] 4.2 全套檢查：Vue typecheck／test／build、Domain 與 API 測試、`openspec validate --all --strict`、Playwright 全套。
+- [x] 4.1 Playwright 對真實 API 的授權與揭曉流程 spec；驗證：`npm test --prefix tests/e2e`。
+- [x] 4.2 全套檢查：Vue typecheck／test／build、Domain 與 API 測試、`openspec validate --all --strict`、Playwright 全套。
 
 ## 5. OBS overlay 頁面（ticket 2，獨立 issue）
 

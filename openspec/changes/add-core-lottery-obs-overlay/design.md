@@ -2,7 +2,7 @@
 
 ## 資料形狀
 
-持久化 `CoreLotteryStage`（可為 null）放在 `ActivityResultsYamlDocument` 與 `EasyLotteryConfigDocument`，與 `CoreLotteryDrawRecords` 在同一份文件：
+持久化 `CoreLotteryStage`（可為 null）。YAML provider 存在獨立的 `core-lottery-stage.yaml`（`CoreLotteryStageYamlDocument`）；SQLite provider 存在 `EasyLotteryConfigDocument.CoreLotteryStage`。不放進 `activity-results.yaml`，因為 YAML 每次寫入都會輪替該檔最近 5 份備份，頻繁的人數同步會把抽獎紀錄的備份擠掉。
 
 | 欄位 | 說明 |
 | --- | --- |
@@ -20,7 +20,8 @@ OBS 投影 `CoreLotteryStageSnapshot` 是白名單：`stageId`、`revision`、`p
 
 - 所有舞台寫入走既有文件寫入：YAML 的 `MutateAsync`（storage gate）或 SQLite 的 `MutateSettingsAsync`（交易）。
 - 每次實際變更遞增 `Revision`。內容相同的顯示更新不遞增，屬冪等操作。
-- `CoreLotteryDrawHistoryRepository.SaveAsync` 在 `IsNew` 時，於同一個 mutation 內呼叫 `CoreLotteryStage.RecordReveal(now)`：遞增 revision 並清除倒數。同一 drawId 重送（冪等 200）不變更舞台。
+- `POST /api/lottery-draw-records` 在 `IsNew` 時，保存成功後再寫一次舞台（`CoreLotteryStage.RecordReveal(now)`）：遞增 revision、清除倒數，然後廣播。同一 drawId 重送（冪等 200）不變更舞台。舞台寫入失敗只記 warning，不把已保存的抽獎回應變成未知結果。
+- 兩次寫入不是原子操作。若程序在兩者之間中止，結果仍會出現在下一次 snapshot（由紀錄推導），只是 revision 沒有遞增、倒數沒有清除。用戶端因此套用 revision 大於或等於目前值的 snapshot，揭曉再以 drawId 去重。
 - `rotate` 產生新 `StageId`、開新一輪並清除倒數，然後推送 `null` 給舊 group，讓開著的舊 overlay 進入安全狀態。
 
 ## 讀取與授權
@@ -33,7 +34,7 @@ OBS 投影 `CoreLotteryStageSnapshot` 是白名單：`stageId`、`revision`、`p
 
 ## 前端（後續 ticket）
 
-- overlay `/obs/core-lottery/:stageId` 沿用 `bootstrapObsSessionToken`。只套用 revision 較大的 snapshot；揭曉動畫以 drawId 去重。倒數以 `serverTimeUtc` 與本機時間差校正。`prefers-reduced-motion` 時不播放動畫。透明背景。斷線、過期、無權限、找不到各有安全狀態。
+- overlay `/obs/core-lottery/:stageId` 沿用 `bootstrapObsSessionToken`。丟棄 revision 較小的 snapshot（相等時以新內容取代）；揭曉動畫以 drawId 去重。倒數以 `serverTimeUtc` 與本機時間差校正。`prefers-reduced-motion` 時不播放動畫。透明背景。斷線、過期、無權限、找不到各有安全狀態。
 - 管理頁 debounce 同步顯示資料；「倒數後抽獎」先呼叫 countdown，截止後才執行既有抽獎流程；產生唯讀 OBS 網址與輪替連結。
 
 ## 測試策略

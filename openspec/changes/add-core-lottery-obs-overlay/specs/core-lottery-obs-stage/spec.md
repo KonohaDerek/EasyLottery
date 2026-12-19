@@ -16,7 +16,7 @@
 - **THEN** 舞台保存倒數截止時間並遞增 revision；超出範圍時回 400
 
 ### Requirement: 由已保存紀錄揭曉結果
-已揭曉結果 SHALL 只由本輪起點之後已保存的核心抽獎紀錄推導。新紀錄保存時，系統 MUST 在同一次寫入遞增 revision 並清除倒數；以同一 drawId 冪等重送時 MUST NOT 遞增 revision 或產生重複結果。
+已揭曉結果 SHALL 只由本輪起點之後已保存的核心抽獎紀錄推導。新紀錄保存成功後，系統 MUST 遞增 revision 並清除倒數；以同一 drawId 冪等重送時 MUST NOT 遞增 revision 或產生重複結果。
 
 #### Scenario: 新抽獎結果保存
 - **WHEN** 管理頁保存一筆新的核心抽獎紀錄
@@ -72,7 +72,7 @@ OBS 讀取回應與即時事件 SHALL 只包含舞台識別、revision、人數�
 - **THEN** 收到目前 snapshot，revision 不小於斷線前，且不包含重複結果
 
 ### Requirement: 唯讀 overlay 呈現
-核心抽獎 OBS overlay SHALL 以透明背景顯示人數、倒數、目前獎項與已揭曉結果，不包含任何管理控制。它 MUST 丟棄 revision 較舊的事件，每個 drawId 只播放一次揭曉，並在缺少 token、過期、無權限、找不到與斷線時顯示可辨識的安全狀態。
+核心抽獎 OBS overlay SHALL 以透明背景顯示人數、倒數、目前獎項與已揭曉結果，不包含任何管理控制。它 MUST 丟棄 revision 較小的事件，每個 drawId 只播放一次揭曉，並在缺少 token、過期、無權限、找不到與斷線時顯示可辨識的安全狀態。
 
 #### Scenario: 長名稱與解析度
 - **WHEN** overlay 在 1920×1080 或 1280×720 顯示長得獎者名稱

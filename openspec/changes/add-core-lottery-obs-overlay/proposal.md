@@ -15,8 +15,8 @@
 
 受影響專案與檔案類型：
 
-- `EasyLotteryDomain`：新增舞台模型，並加到兩種設定文件與 YAML mapper。
-- `EasyLotteryInfrastructure`：舞台 repository；抽獎紀錄新保存時，在同一次寫入遞增 revision 並清除倒數。
+- `EasyLotteryDomain`：新增舞台模型與其 YAML 文件，並加到 SQLite 設定文件。
+- `EasyLotteryInfrastructure`：舞台 repository 與獨立的 YAML 文件；抽獎紀錄新保存後遞增 revision 並清除倒數。
 - `EasyLotteryAPI`：管理與 OBS 讀取端點、SignalR hub 與廣播、OBS 資源類型與簽發限制。
 - `EasyLotteryWeb`：後續 ticket 新增 overlay 頁與管理頁整合。
 - 測試：MSTest API／hub 測試、Playwright API 與瀏覽器測試。
