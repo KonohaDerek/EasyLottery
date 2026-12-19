@@ -85,8 +85,15 @@ public sealed class ChatAnnouncementAttemptRepository(
         {
             var attempt = attempts.FirstOrDefault(item => item.AttemptId == attemptId);
             if (attempt is null || !ChatAnnouncementStatus.CanTransition(attempt.Status, status)) return (attempt, false);
+            // unknown -> unknown is an unresolved reconciliation; keep the original cause (timeout, adapter_error) visible.
+            if (attempt.Status == ChatAnnouncementStatus.Unknown && status == ChatAnnouncementStatus.Unknown)
+                attempt.ReconcileReasonCode = reasonCode;
+            else
+            {
+                attempt.ReasonCode = reasonCode;
+                attempt.ReconcileReasonCode = null;
+            }
             attempt.Status = status;
-            attempt.ReasonCode = reasonCode;
             attempt.ProviderMessageId = providerMessageId ?? attempt.ProviderMessageId;
             attempt.UpdatedAtUtc = timeProvider.GetUtcNow();
             return (attempt, true);

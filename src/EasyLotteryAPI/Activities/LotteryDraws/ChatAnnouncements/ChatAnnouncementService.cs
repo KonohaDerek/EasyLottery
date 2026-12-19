@@ -19,7 +19,8 @@ public sealed record PreparedChatAnnouncement(
     ChatAnnouncementAttempt? ExistingAttempt);
 
 /// <param name="Claimed">True only for the request that moved the attempt to sending and called the adapter.</param>
-public sealed record ChatAnnouncementSendResult(ChatAnnouncementAttempt Attempt, bool Claimed);
+/// <param name="ConflictReason">Set when the stored pending attempt cannot be sent for this request; the adapter was not called.</param>
+public sealed record ChatAnnouncementSendResult(ChatAnnouncementAttempt Attempt, bool Claimed, string? ConflictReason = null);
 
 /// <summary>Turns a saved core draw into a tracked chat announcement. Only an explicit host send reaches an adapter.</summary>
 public sealed class ChatAnnouncementService(
@@ -38,6 +39,12 @@ public sealed class ChatAnnouncementService(
     private TimeSpan SendTimeout => configuration.GetValue<double?>("ChatAnnouncements:SendTimeoutSeconds") is { } seconds && seconds > 0
         ? TimeSpan.FromSeconds(seconds)
         : TimeSpan.FromSeconds(10);
+
+    // The claim is written before the adapter's timeout starts, so the original call can still answer a little after
+    // SendTimeout measured from UpdatedAtUtc. Reconciling inside that window could record a delivered message as failed.
+    private TimeSpan ReconcileGrace => configuration.GetValue<double?>("ChatAnnouncements:ReconcileGraceSeconds") is { } seconds && seconds >= 0
+        ? TimeSpan.FromSeconds(seconds)
+        : TimeSpan.FromSeconds(2);
 
     public async Task<IReadOnlyList<ChatAnnouncementDestination>> ListDestinationsAsync(CancellationToken cancellationToken = default)
     {
@@ -85,6 +92,10 @@ public sealed class ChatAnnouncementService(
         var draft = new ChatAnnouncementAttemptDraft(prepared.Record.DrawId, prepared.Limit.Platform, prepared.DestinationId,
             prepared.Rendering.TemplateVersion, prepared.Rendering.Text);
         var (attempt, _) = await attempts.GetOrCreatePendingAsync(draft, CancellationToken.None);
+        // The stored text is what reaches the platform, so a pending attempt left by an earlier request is only sent
+        // when it is exactly the text this request rendered, checked and the host previewed.
+        if (attempt.Status == ChatAnnouncementStatus.Pending && attempt.Text != prepared.Rendering.Text)
+            return new ChatAnnouncementSendResult(attempt, Claimed: false, ConflictReason: "pending_text_mismatch");
         if (!await attempts.TryClaimAsync(attempt.AttemptId, CancellationToken.None))
             return new ChatAnnouncementSendResult(await attempts.FindAsync(attempt.AttemptId, CancellationToken.None) ?? attempt, Claimed: false);
 
@@ -95,11 +106,11 @@ public sealed class ChatAnnouncementService(
     }
 
     /// <summary>
-    /// A sending attempt younger than the send timeout may still get its adapter answer; reconciling it now would
-    /// report a misleading unknown. Older ones were stranded by a crash and can be reconciled.
+    /// A sending attempt younger than the send timeout plus a grace period may still get its adapter answer;
+    /// reconciling it now could race that answer. Older ones were stranded by a crash and can be reconciled.
     /// </summary>
     public bool IsStillSending(ChatAnnouncementAttempt attempt) =>
-        attempt.Status == ChatAnnouncementStatus.Sending && timeProvider.GetUtcNow() - attempt.UpdatedAtUtc < SendTimeout;
+        attempt.Status == ChatAnnouncementStatus.Sending && timeProvider.GetUtcNow() - attempt.UpdatedAtUtc < SendTimeout + ReconcileGrace;
 
     /// <returns>Null when no adapter is registered for the attempt's platform.</returns>
     public async Task<ChatAnnouncementAttempt?> ReconcileAsync(ChatAnnouncementAttempt attempt)

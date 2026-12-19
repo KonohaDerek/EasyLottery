@@ -16,6 +16,8 @@ public sealed class ChatAnnouncementAttempt
     public string Text { get; set; } = "";
     public string Status { get; set; } = ChatAnnouncementStatus.Pending;
     public string? ReasonCode { get; set; }
+    /// <summary>Why the last reconciliation could not settle an unknown attempt; ReasonCode keeps the original cause.</summary>
+    public string? ReconcileReasonCode { get; set; }
     public string? ProviderMessageId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
@@ -46,4 +48,22 @@ public static class ChatAnnouncementStatus
     public static bool CanTransition(string from, string to) => Transitions.Contains((from, to));
 
     public static bool CanReconcile(string status) => status is Sending or Unknown;
+}
+
+/// <summary>Joins attempt lists from two copies of the results document, such as an import or a restored backup.</summary>
+public static class ChatAnnouncementAttemptHistory
+{
+    /// <summary>
+    /// Every stored attempt survives unchanged; an incoming one is added only under a key the store does not hold yet,
+    /// so no copy can remove an attempt or move it back to an earlier state.
+    /// </summary>
+    public static List<ChatAnnouncementAttempt> Merge(
+        IEnumerable<ChatAnnouncementAttempt>? stored,
+        IEnumerable<ChatAnnouncementAttempt>? incoming)
+    {
+        var merged = (stored ?? []).ToList();
+        var keys = merged.Select(attempt => attempt.IdempotencyKey).ToHashSet(StringComparer.Ordinal);
+        merged.AddRange((incoming ?? []).Where(attempt => keys.Add(attempt.IdempotencyKey)));
+        return merged;
+    }
 }

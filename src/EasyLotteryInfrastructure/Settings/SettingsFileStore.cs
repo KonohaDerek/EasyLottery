@@ -117,6 +117,7 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
 
         await using var gate = await AcquireAllAsync(cancellationToken);
         RecoverPendingTransactionUnsafe();
+        var currentAttempts = (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts;
         CreateBackupSetUnsafe();
         var sources = new[]
         {
@@ -140,6 +141,10 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
             foreach (var item in temporaryFiles)
                 File.Move(item.Temp, item.Target, overwrite: true);
 
+            // A restore rolls settings back, never announcement delivery: an attempt sent after the backup must stay.
+            var restored = await _resultsRepository.ReadUnsafeAsync(cancellationToken);
+            restored.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(currentAttempts, restored.ChatAnnouncementAttempts);
+            await _resultsRepository.SaveUnsafeAsync(restored, cancellationToken);
             await ReadMergedDocumentUnsafeAsync(cancellationToken);
         }
         finally
@@ -165,8 +170,9 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
     public async Task SaveAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken = default)
     {
         await using var gate = await AcquireAllAsync(cancellationToken);
-        // Only ChatAnnouncementAttemptRepository writes attempts; a caller's stale full snapshot must not drop them.
-        document.ChatAnnouncementAttempts = (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts;
+        // Only ChatAnnouncementAttemptRepository changes attempts; a caller's stale full snapshot adds new keys at most.
+        document.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(
+            (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts, document.ChatAnnouncementAttempts);
         await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 

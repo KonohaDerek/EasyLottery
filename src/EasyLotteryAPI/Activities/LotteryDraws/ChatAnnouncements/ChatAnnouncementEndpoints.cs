@@ -65,6 +65,8 @@ internal static class ChatAnnouncementEndpoints
                 return Results.Conflict(new { error = "此目的地目前無法送出公告。", blockReason = prepared.BlockReason });
 
             var sent = await service.SendAsync(prepared);
+            if (sent.ConflictReason is not null)
+                return Results.Conflict(new { error = "此公告已有一筆尚未送出的紀錄，但內容與這次預覽不同，因此沒有送出。", conflictReason = sent.ConflictReason });
             return sent.Claimed
                 ? Results.Created($"/api/lottery-draw-records/{drawId:D}/announcements/{sent.Attempt.AttemptId:D}", sent.Attempt)
                 : Results.Ok(sent.Attempt);

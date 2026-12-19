@@ -9,6 +9,7 @@ using EasyLotteryApi.Security;
 using EasyLotteryApplication.Settings;
 using EasyLotteryDomain.Models.Interactions;
 using EasyLotteryInfrastructure.Settings;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -257,11 +258,119 @@ public sealed class ChatAnnouncementApiTests
     }
 
     [TestMethod]
+    [DataRow("synthetic-account-1", "synthetic-account-1")]
+    [DataRow("觀眾 x7", "x7")]
+    public async Task Send_WinnerNameHoldingTheirExternalAccountIdIsBlocked(string winnerName, string accountId)
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client, winnerName, accountId);
+
+        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body());
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, send.StatusCode);
+        CollectionAssert.Contains(ErrorCodes(await ReadJsonAsync(send)).ToArray(), "private_identity");
+        Assert.AreEqual(0, adapter.SendCalls);
+        Assert.AreEqual(0, await CountAttemptsAsync(client));
+    }
+
+    [TestMethod]
+    public async Task Send_PendingAttemptWithDifferentStoredTextIsAConflictAndNeverSent()
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var (stale, _) = await factory.Services.GetRequiredService<ChatAnnouncementAttemptRepository>().GetOrCreatePendingAsync(
+            new ChatAnnouncementAttemptDraft(DrawId, "Mock", "mock-room", ExpectedVersion(Template), "恭喜 舊名字 抽中 舊禮盒！"));
+
+        using var send = await client.PostAsJsonAsync($"/api/lottery-draw-records/{DrawId:D}/announcements", Body());
+
+        Assert.AreEqual(HttpStatusCode.Conflict, send.StatusCode);
+        Assert.AreEqual("pending_text_mismatch", (await ReadJsonAsync(send)).GetProperty("conflictReason").GetString());
+        Assert.AreEqual(0, adapter.SendCalls);
+        using var list = await client.GetAsync($"/api/lottery-draw-records/{DrawId:D}/announcements");
+        var stored = (await ReadJsonAsync(list)).GetProperty("items").EnumerateArray().Single();
+        Assert.AreEqual(stale.AttemptId, stored.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual("pending", stored.GetProperty("status").GetString());
+    }
+
+    [TestMethod]
+    [DataRow("恭喜 {{winner}} 抽中 {{prize}}！", "succeeded")]
+    [DataRow("逾時 {{winner}}", "unknown")]
+    public async Task YamlReimportIntoSqlite_KeepsAttemptsSentAfterTheFirstImport(string template, string status)
+    {
+        using var directory = new TestDirectory();
+        await using (var yamlFactory = CreateFactory(directory.Path, new ScriptedChatAdapter()))
+            await SaveDrawAsync(AdminClient(yamlFactory));
+
+        var adapter = new ScriptedChatAdapter
+        {
+            OnSend = async (message, cancellationToken) =>
+            {
+                if (message.Text.Contains("逾時")) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return new ChatAnnouncementDeliveryResult.Delivered("provider-message-1");
+            }
+        };
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: true, sendTimeoutSeconds: 0.5);
+        using var client = AdminClient(factory);
+        using (var import = await client.PostAsync("/api/storage/import-yaml", content: null))
+            Assert.AreEqual(HttpStatusCode.OK, import.StatusCode);
+        var sent = await SendAsync(client, Body(template: template), HttpStatusCode.Created);
+        Assert.AreEqual(status, sent.GetProperty("status").GetString());
+
+        using (var reimport = await client.PostAsync("/api/storage/import-yaml", content: null))
+            Assert.AreEqual(HttpStatusCode.OK, reimport.StatusCode);
+
+        var resent = await SendAsync(client, Body(template: template), HttpStatusCode.OK);
+        Assert.AreEqual(sent.GetProperty("attemptId").GetGuid(), resent.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual(status, resent.GetProperty("status").GetString());
+        Assert.AreEqual(1, adapter.SendCalls);
+        Assert.AreEqual(1, await CountAttemptsAsync(client));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SettingsBackupRestore_KeepsAttemptsSentAfterTheBackup(bool sqlite)
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter();
+        await using var factory = CreateFactory(directory.Path, adapter, sqlite: sqlite);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var settings = factory.Services.GetRequiredService<IEasyLotteryConfigRepository>();
+        await settings.UpdateAsync(_ => 0, CancellationToken.None);
+        var backupId = settings.ListBackups().First().Id;
+
+        var sent = await SendAsync(client, Body(), HttpStatusCode.Created);
+        using (var restore = await client.PostAsync($"/api/settings/backups/{Uri.EscapeDataString(backupId)}/restore", null))
+            Assert.AreEqual(HttpStatusCode.NoContent, restore.StatusCode);
+
+        var resent = await SendAsync(client, Body(), HttpStatusCode.OK);
+        Assert.AreEqual(sent.GetProperty("attemptId").GetGuid(), resent.GetProperty("attemptId").GetGuid());
+        Assert.AreEqual("succeeded", resent.GetProperty("status").GetString());
+        Assert.AreEqual(1, adapter.SendCalls);
+    }
+
+    [TestMethod]
+    public async Task MockAdapter_IsNeverRegisteredOutsideDevelopmentEvenWithTheFlag()
+    {
+        using var directory = new TestDirectory();
+        await using var factory = CreateFactory(directory.Path, enableMockAdapter: true, environment: "Production");
+
+        Assert.AreEqual(0, factory.Services.GetServices<IChatAnnouncementAdapter>().Count());
+    }
+
+    [TestMethod]
     public async Task Reconcile_WaitsForAnInFlightSendButRecoversAStrandedOne()
     {
         using var directory = new TestDirectory();
         var adapter = new ScriptedChatAdapter { ReconcileResult = new ChatAnnouncementDeliveryResult.Delivered("provider-message-1") };
-        await using var factory = CreateFactory(directory.Path, adapter, sendTimeoutSeconds: 0.5);
+        await using var factory = CreateFactory(directory.Path, adapter, sendTimeoutSeconds: 0.5, reconcileGraceSeconds: 1);
         using var client = AdminClient(factory);
         await SaveDrawAsync(client);
         var repository = factory.Services.GetRequiredService<ChatAnnouncementAttemptRepository>();
@@ -272,9 +381,13 @@ public sealed class ChatAnnouncementApiTests
 
         using var inFlight = await client.PostAsync(path, null);
         Assert.AreEqual(HttpStatusCode.Conflict, inFlight.StatusCode);
+        // Past the send timeout but inside the grace period, the original adapter call may still be answering.
+        await Task.Delay(TimeSpan.FromSeconds(0.8));
+        using var withinGrace = await client.PostAsync(path, null);
+        Assert.AreEqual(HttpStatusCode.Conflict, withinGrace.StatusCode);
         Assert.AreEqual(0, adapter.ReconcileCalls);
 
-        await Task.Delay(TimeSpan.FromSeconds(0.7));
+        await Task.Delay(TimeSpan.FromSeconds(1));
         using var stranded = await client.PostAsync(path, null);
         Assert.AreEqual(HttpStatusCode.OK, stranded.StatusCode);
         Assert.AreEqual("succeeded", (await ReadJsonAsync(stranded)).GetProperty("status").GetString());
@@ -406,7 +519,8 @@ public sealed class ChatAnnouncementApiTests
                 var json = await ReadJsonAsync(unresolved);
                 Assert.AreEqual(HttpStatusCode.OK, unresolved.StatusCode);
                 Assert.AreEqual("unknown", json.GetProperty("status").GetString());
-                Assert.AreEqual("reconcile_unresolved", json.GetProperty("reasonCode").GetString());
+                Assert.AreEqual("timeout", json.GetProperty("reasonCode").GetString());
+                Assert.AreEqual("reconcile_unresolved", json.GetProperty("reconcileReasonCode").GetString());
             }
             adapter.ReconcileResult = new ChatAnnouncementDeliveryResult.Delivered("provider-message-late");
             using (var resolved = await client.PostAsync(reconcileUrl, null))
@@ -483,7 +597,7 @@ public sealed class ChatAnnouncementApiTests
     private static object Body(string platform = "Mock", string destinationId = "mock-room", string template = Template) =>
         new { platform, destinationId, template };
 
-    private static async Task SaveDrawAsync(HttpClient client)
+    private static async Task SaveDrawAsync(HttpClient client, string winnerName = "合成觀眾", string accountId = "synthetic-account-1")
     {
         using var saved = await client.PostAsJsonAsync("/api/lottery-draw-records", new
         {
@@ -502,8 +616,8 @@ public sealed class ChatAnnouncementApiTests
             {
                 new
                 {
-                    participantId = "ticket-winner", lotteryGroupId = "group-winner", displayName = "合成觀眾",
-                    externalIdentity = new { platform = "youtube", accountId = "synthetic-account-1" }, level = "Gold", group = "Members",
+                    participantId = "ticket-winner", lotteryGroupId = "group-winner", displayName = winnerName,
+                    externalIdentity = new { platform = "youtube", accountId }, level = "Gold", group = "Members",
                     tags = new[] { "synthetic-entry" }, eligibilityStatus = "eligible"
                 },
                 new
@@ -522,10 +636,15 @@ public sealed class ChatAnnouncementApiTests
         ScriptedChatAdapter? secondAdapter = null,
         bool sqlite = false,
         double sendTimeoutSeconds = 5,
-        bool enableMockAdapter = false) =>
+        bool enableMockAdapter = false,
+        double? reconcileGraceSeconds = null,
+        string? environment = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            if (environment is not null) builder.UseEnvironment(environment);
             builder.UseSetting("Storage:Directory", directory);
+            if (reconcileGraceSeconds is { } grace)
+                builder.UseSetting("ChatAnnouncements:ReconcileGraceSeconds", grace.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (sqlite)
             {
                 builder.UseSetting("Storage:Provider", "sqlite");
