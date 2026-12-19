@@ -16,7 +16,7 @@
 - **THEN** 系統回傳 404 且不建立送出嘗試
 
 ### Requirement: 模板變數白名單與平台檢查
-系統 MUST 只接受 `{{winner}}`、`{{prize}}`、`{{entryCount}}` 三個模板變數，並依目的平台檢查長度、換行與控制字元。渲染結果 MUST NOT 含 email、外部帳號 ID、互動來源 ID、籤 ID、群組 ID 或平台憑證。
+系統 MUST 只接受 `{{winner}}`、`{{prize}}`、`{{entryCount}}` 三個模板變數，並依目的平台檢查長度、換行與控制字元。渲染結果 MUST NOT 含 email、外部帳號 ID、互動來源 ID、籤 ID、群組 ID 或平台憑證。外部帳號 ID、互動來源 ID 與非空的平台憑證 MUST 不論長度、也不論是否出現在得獎者或獎項中一律拒絕。籤 ID 與群組 ID 是唯一的例外：少於 4 個字元，或已包含在得獎者或獎項文字中時，不視為識別資料，以免手動籤號誤判一般文字。
 
 #### Scenario: 未知或私有變數
 - **WHEN** 模板含 `{{accountId}}` 等白名單外變數
@@ -29,6 +29,15 @@
 #### Scenario: 文字含私有身份
 - **WHEN** 渲染後文字含紀錄中任一外部帳號 ID 或 email 形式字串
 - **THEN** 系統拒絕送出並回傳安全的驗證原因
+
+#### Scenario: 得獎者名稱含自己的外部帳號 ID
+- **WHEN** 得獎者顯示名稱等於或包含其外部帳號 ID，即使該 ID 只有 1 到 3 個字元
+- **THEN** 系統以 `private_identity` 拒絕送出
+- **AND** 沒有建立送出嘗試，adapter 未被呼叫
+
+#### Scenario: 短憑證
+- **WHEN** 渲染後文字含已設定的平台憑證，即使憑證少於 4 個字元
+- **THEN** 系統以 `credential` 拒絕送出
 
 ### Requirement: 未就緒的目的地明確阻擋
 系統 MUST 在平台沒有 adapter、缺少目的地、#304 連線狀態不是 connected，或 adapter 回報缺少權限時阻擋送出，回傳穩定原因碼，且不建立送出嘗試、不呼叫外部服務。
@@ -52,10 +61,21 @@
 
 #### Scenario: 中斷遺留的 pending
 - **WHEN** 先前請求在建立 pending 後、呼叫 adapter 前中斷
+- **AND** pending 保存的文字與本次請求渲染並檢查過的文字完全相同
 - **THEN** 下一個同鍵請求可以接手並完成唯一一次 adapter 呼叫
 
+#### Scenario: 遺留 pending 的文字不同
+- **WHEN** 同鍵 pending 保存的文字與本次請求渲染的文字不同（例如期間修改了抽獎資料）
+- **THEN** 系統回傳 409 與 `conflictReason` `pending_text_mismatch`，不呼叫 adapter
+- **AND** 該筆 pending 保持不變
+
+#### Scenario: 匯入或還原不會移除送出嘗試
+- **WHEN** 管理員重新把 YAML 匯入 SQLite，或從任一 provider 的設定備份還原
+- **THEN** 目前已保存的每筆送出嘗試以原 ID 與狀態保留，匯入或備份中的同鍵紀錄不會覆蓋它
+- **AND** 之後同鍵送出只回傳既有嘗試，adapter 不再被呼叫
+
 ### Requirement: 區分送出狀態並禁止盲目重送
-系統 MUST 區分 pending、sending、succeeded、failed、unknown。adapter 逾時或例外 MUST 記為 unknown；unknown 與 sending MUST 只能經對帳轉為 succeeded 或 failed，系統 MUST NOT 自動重送。
+系統 MUST 區分 pending、sending、succeeded、failed、unknown。adapter 逾時或例外 MUST 記為 unknown；unknown 與 sending MUST 只能經對帳轉為 succeeded 或 failed，系統 MUST NOT 自動重送。sending 嘗試 MUST 在送出逾時再加寬限時間（預設 2 秒）之後才能對帳。無法判定的對帳 MUST 保留原本的原因碼。
 
 #### Scenario: adapter 逾時
 - **WHEN** adapter 在逾時內沒有回應
@@ -65,6 +85,15 @@
 #### Scenario: 對帳
 - **WHEN** 管理員對 unknown 嘗試執行對帳且 adapter 確認已送達
 - **THEN** 嘗試轉為 succeeded
+
+#### Scenario: 仍可能在送出中的 sending
+- **WHEN** sending 嘗試的最後更新時間距今未超過送出逾時加寬限時間
+- **THEN** 對帳回傳 409，adapter 的對帳未被呼叫
+
+#### Scenario: 對帳仍無法判定
+- **WHEN** 對原因為 `timeout` 的 unknown 嘗試對帳，adapter 仍無法判定
+- **THEN** 嘗試維持 unknown，`reasonCode` 仍為 `timeout`
+- **AND** `reconcileReasonCode` 記為 `reconcile_unresolved`
 
 ### Requirement: 公告狀態可查且不影響抽獎結果
 系統 MUST 讓管理員在重新載入後查詢某 DrawId 的所有送出嘗試。公告任何結果 MUST NOT 修改已保存的抽獎紀錄或觸發重新抽獎。所有公告端點 MUST 僅限管理員。

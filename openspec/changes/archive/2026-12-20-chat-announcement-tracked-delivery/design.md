@@ -2,7 +2,7 @@
 
 ## 資料模型
 
-`ChatAnnouncementAttempt`：`AttemptId`（Guid）、`IdempotencyKey`、`DrawId`、`Platform`、`DestinationId`、`TemplateVersion`、`Text`、`Status`、`ReasonCode?`、`ProviderMessageId?`、`CreatedAtUtc`、`UpdatedAtUtc`。
+`ChatAnnouncementAttempt`：`AttemptId`（Guid）、`IdempotencyKey`、`DrawId`、`Platform`、`DestinationId`、`TemplateVersion`、`Text`、`Status`、`ReasonCode?`、`ReconcileReasonCode?`、`ProviderMessageId?`、`CreatedAtUtc`、`UpdatedAtUtc`。
 
 - `TemplateVersion` = 模板文字（換行正規化為 `\n`）UTF-8 SHA-256 前 16 個小寫 hex。
 - `IdempotencyKey` = `{DrawId:D}:{Platform}:{DestinationId}:{TemplateVersion}`。
@@ -21,7 +21,7 @@
 | sending／unknown | reconcile 得到 Delivered／Rejected | succeeded／failed |
 | sending／unknown | reconcile 無法判定 | unknown |
 
-`succeeded`、`failed` 為終態。repository 拒絕表外轉移。
+`succeeded`、`failed` 為終態。repository 拒絕表外轉移。unknown → unknown（對帳仍無法判定）保留原本的 `ReasonCode`（`timeout`、`adapter_error`），把 `reconcile_unresolved` 記在 `ReconcileReasonCode`；其他轉移清空 `ReconcileReasonCode`。
 
 ## 冪等與併發
 
@@ -31,13 +31,13 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 2. `TryClaimAsync`：pending → sending 的 compare-and-set，只有成功者可呼叫 adapter。
 3. `CompleteAsync`：依狀態機寫入結果。
 
-1 與 2 之間崩潰留下的 pending 表示 adapter 未被呼叫，下一個同 key 請求可安全 claim。sending 期間崩潰只能 reconcile。
+1 與 2 之間崩潰留下的 pending 表示 adapter 未被呼叫，下一個同 key 請求可安全 claim，但只在 pending 保存的 `Text` 與本次渲染並檢查過的文字完全相同時；不同時回 409 `conflictReason: pending_text_mismatch`，不 claim、不呼叫 adapter。sending 期間崩潰只能 reconcile。
 
 ## 模板與檢查
 
 - 變數白名單：`{{winner}}`、`{{prize}}`、`{{entryCount}}`，值只取自伺服器讀出的 `CoreLotteryDrawRecord`。
 - 平台限制（以 Unicode 字元計，emoji 算 1）：YouTube 200／不可換行、Twitch 500／不可換行、Discord 2000／可換行、Mock 200／不可換行。
-- 拒絕：未知或格式錯誤的 `{{…}}`、空白結果、控制字元（Discord 允許 `\n`）、超長、email 形式字串、紀錄中的外部帳號 ID、互動來源 ID、籤 ID、群組 ID，以及已設定的平台 ApiKey／AccessToken。錯誤訊息不回顯私有值。
+- 拒絕：未知或格式錯誤的 `{{…}}`、空白結果、控制字元（Discord 允許 `\n`）、超長、email 形式字串、紀錄中的外部帳號 ID、互動來源 ID、籤 ID、群組 ID，以及已設定的平台 ApiKey／AccessToken。外部帳號 ID、互動來源 ID 與非空憑證不論長度、不論是否與得獎者或獎項重疊一律拒絕；只有籤 ID 與群組 ID 在少於 4 字或已包含在得獎者／獎項中時略過，避免手動籤號誤判。錯誤訊息不回顯私有值。
 
 ## 目的地與阻擋原因
 
@@ -50,7 +50,7 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 
 被阻擋時不建立 attempt、不呼叫外部服務。同 key 已有非 pending attempt 時直接回傳該 attempt；停在 pending 的 attempt 可由下一次送出接手，UI 也允許。
 
-完整文件寫入（legacy `IEasyLotteryConfigStore.SaveAsync`、YAML 原始設定編輯器）一律保留儲存中的 `ChatAnnouncementAttempts`，避免過期快照刪掉 attempt 而造成重送；YAML 匯入 SQLite 時保留 YAML 帶來的 attempt。
+完整文件寫入（legacy `IEasyLotteryConfigStore.SaveAsync`、YAML 原始設定編輯器）一律保留儲存中的 `ChatAnnouncementAttempts`，避免過期快照刪掉 attempt 而造成重送。YAML 匯入 SQLite（含重複匯入）與兩種 provider 的設定備份還原，都在同一個寫入內以 `ChatAnnouncementAttemptHistory.Merge` 依冪等鍵合併：儲存中的 attempt 原樣保留，匯入或備份只能補上新 key，不會刪除或倒退任何 attempt。SQLite 還原在複製檔案前後清空連線池，否則 pooled connection 會繼續讀寫被取代的舊檔。
 
 ## Adapter port
 
@@ -66,7 +66,7 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 - `POST /api/lottery-draw-records/{drawId}/announcements/preview`
 - `POST /api/lottery-draw-records/{drawId}/announcements`：201 新 attempt、200 既有、400 模板錯誤、404 無紀錄、409 阻擋。
 - `GET /api/lottery-draw-records/{drawId}/announcements`
-- `POST /api/lottery-draw-records/{drawId}/announcements/{attemptId}/reconcile`：只接受 unknown，以及超過送出逾時仍停在 sending 的嘗試（行程中斷遺留）；仍在逾時內的 sending、已終態或無 adapter 回 409。
+- `POST /api/lottery-draw-records/{drawId}/announcements/{attemptId}/reconcile`：只接受 unknown，以及超過送出逾時加寬限時間（`ChatAnnouncements:ReconcileGraceSeconds`，預設 2 秒）仍停在 sending 的嘗試（行程中斷遺留）。claim 寫入後 adapter 的逾時才開始計時，寬限時間避免對帳與原本的 adapter 呼叫競爭。仍在這段時間內的 sending、已終態或無 adapter 回 409。
 
 ## UI
 
@@ -86,4 +86,4 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 
 ## Rollback
 
-還原程式即可，無 SQL migration。舊版忽略 `ChatAnnouncementAttempts` 欄位，但再次寫入結果文件時會丟棄 attempt 紀錄；核心抽獎紀錄不受影響。
+還原程式即可，無 SQL migration。舊版忽略 `ChatAnnouncementAttempts` 欄位，但再次寫入結果文件時會丟棄 attempt 紀錄；核心抽獎紀錄不受影響。降版期間被丟棄的 attempt 在重新升級後無法還原，同一冪等鍵會再次可送；接上任何真實聊天室 adapter 之前，降版前須先匯出並保留公告歷史，重新升級後核對再開放送出。
