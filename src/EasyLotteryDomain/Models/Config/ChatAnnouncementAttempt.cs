@@ -54,16 +54,34 @@ public static class ChatAnnouncementStatus
 public static class ChatAnnouncementAttemptHistory
 {
     /// <summary>
-    /// Every stored attempt survives unchanged; an incoming one is added only under a key the store does not hold yet,
-    /// so no copy can remove an attempt or move it back to an earlier state.
+    /// One attempt per key: the further-advanced copy wins (pending &lt; sending &lt; unknown &lt; succeeded/failed) and
+    /// the stored one wins a tie, so no copy can remove an attempt, move it back, or turn one terminal state into another.
     /// </summary>
     public static List<ChatAnnouncementAttempt> Merge(
         IEnumerable<ChatAnnouncementAttempt>? stored,
         IEnumerable<ChatAnnouncementAttempt>? incoming)
     {
         var merged = (stored ?? []).ToList();
-        var keys = merged.Select(attempt => attempt.IdempotencyKey).ToHashSet(StringComparer.Ordinal);
-        merged.AddRange((incoming ?? []).Where(attempt => keys.Add(attempt.IdempotencyKey)));
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var index = 0; index < merged.Count; index++) positions.TryAdd(merged[index].IdempotencyKey, index);
+        foreach (var attempt in incoming ?? [])
+        {
+            if (!positions.TryGetValue(attempt.IdempotencyKey, out var index))
+            {
+                positions.Add(attempt.IdempotencyKey, merged.Count);
+                merged.Add(attempt);
+            }
+            else if (Rank(attempt.Status) > Rank(merged[index].Status))
+                merged[index] = attempt;
+        }
         return merged;
     }
+
+    private static int Rank(string status) => status switch
+    {
+        ChatAnnouncementStatus.Pending => 0,
+        ChatAnnouncementStatus.Sending => 1,
+        ChatAnnouncementStatus.Unknown => 2,
+        _ => 3
+    };
 }
