@@ -11,9 +11,11 @@ import {
   chatAnnouncementVariableHints,
   createRequestGuard,
   sameChatAnnouncementInput,
+  sendBody,
   sendConflictLabel,
   templateErrorLabel,
   upsertAttempt,
+  withSendConflict,
   type ChatAnnouncementAttempt,
   type ChatAnnouncementDestination,
   type ChatAnnouncementDestinationsResponse,
@@ -135,13 +137,13 @@ function patchPreview(changes: Partial<ChatAnnouncementPreview>) {
 async function send() {
   if (!sendEnabled.value || !previewed.value) return;
   const current = version;
-  const requested = previewed.value.input;
+  const body = sendBody(previewed.value);
   isSending.value = true;
   actionError.value = "";
   statusMessage.value = "";
   try {
     const response = await apiRequest<ChatAnnouncementAttempt>(announcementsPath(props.drawId), {
-      method: "POST", body: JSON.stringify(requested)
+      method: "POST", body
     });
     if (current !== version) return;
     attempts.value = upsertAttempt(attempts.value, response.data);
@@ -154,6 +156,7 @@ async function send() {
       patchPreview({ blockReason: details.blockReason as ChatAnnouncementPreview["blockReason"] });
       actionError.value = `無法送出：${blockReasonLabel(details.blockReason)}`;
     } else if (error instanceof ApiError && error.status === 409 && typeof details.conflictReason === "string") {
+      if (previewed.value) previewed.value = withSendConflict(previewed.value, details.conflictReason);
       actionError.value = sendConflictLabel(details.conflictReason);
     } else if (error instanceof ApiError && error.status === 400 && Array.isArray(details.errors)) {
       patchPreview({ errors: details.errors as ChatAnnouncementTemplateError[] });
@@ -246,7 +249,7 @@ watch(() => props.drawId, () => { void load(); }, { immediate: true });
           <div><dt>獎項</dt><dd>{{ previewed.result.prizeName }}</dd></div>
           <div><dt>字數</dt><dd data-testid="chat-announcement-length">{{ previewed.result.length }} / {{ previewed.result.maxLength }}</dd></div>
         </dl>
-        <pre class="chat-announcement-text" data-testid="chat-announcement-preview-text">{{ previewed.result.text }}</pre>
+        <pre class="chat-announcement-text" data-testid="chat-announcement-preview-text">{{ previewed.result.text ?? "（公告內容含有私人識別資料或憑證，不顯示）" }}</pre>
         <p v-if="previewed.result.blockReason" class="chat-announcement-block" data-testid="chat-announcement-preview-block">無法送出：{{ blockReasonLabel(previewed.result.blockReason) }}</p>
         <ul v-if="previewed.result.errors.length > 0" class="chat-announcement-errors" aria-label="模板錯誤">
           <li v-for="(error, index) in previewed.result.errors" :key="`${error.code}:${index}`">{{ templateErrorLabel(error) }}</li>

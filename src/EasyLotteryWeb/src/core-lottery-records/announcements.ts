@@ -55,11 +55,14 @@ export interface ChatAnnouncementPreview {
   destinationId: string;
   winnerDisplayName: string;
   prizeName: string;
-  text: string;
+  /** Null when the text holds a private identity or a credential; the server never shows it back. */
+  text: string | null;
   length: number;
   maxLength: number;
   templateVersion: string;
   idempotencyKey: string;
+  /** Binds the send to this exact preview; null when the preview has errors. */
+  previewDigest: string | null;
   errors: ChatAnnouncementTemplateError[];
   blockReason: ChatAnnouncementBlockReason | null;
   existingAttempt: ChatAnnouncementAttempt | null;
@@ -68,6 +71,8 @@ export interface ChatAnnouncementPreview {
 export interface PreviewedChatAnnouncement {
   input: ChatAnnouncementInput;
   result: ChatAnnouncementPreview;
+  /** Set by a 409 send conflict; only a fresh preview clears it. */
+  conflictReason?: string;
 }
 
 export interface ChatAnnouncementSendState {
@@ -110,7 +115,8 @@ const attemptReasonLabels: Record<string, string> = {
 };
 
 const sendConflictLabels: Record<string, string> = {
-  pending_text_mismatch: "這則公告已有一筆尚未送出的紀錄，但內容與這次預覽不同，因此沒有送出。請確認抽獎資料，或修改模板後重新預覽。"
+  pending_text_mismatch: "這則公告已有一筆尚未送出的紀錄，但內容與這次預覽不同，因此沒有送出。請確認抽獎資料，或修改模板後重新預覽。",
+  preview_stale: "抽獎資料或設定在預覽後有變更，公告沒有送出。請重新預覽，確認內容後再送出。"
 };
 
 export const chatAnnouncementVariableHints: Record<string, string> = {
@@ -146,13 +152,22 @@ export function sameChatAnnouncementInput(left: ChatAnnouncementInput, right: Ch
 export function canSend(state: ChatAnnouncementSendState): boolean {
   const { input, previewed, isSending } = state;
   if (isSending || !input || !previewed) return false;
-  if (!sameChatAnnouncementInput(input, previewed.input)) return false;
+  if (previewed.conflictReason || !sameChatAnnouncementInput(input, previewed.input)) return false;
   const { result } = previewed;
   // A pending attempt never reached the adapter, so the server lets the next send claim it, but only with the
   // exact text this preview shows.
-  return result.errors.length === 0 && result.blockReason === null
+  return result.errors.length === 0 && result.blockReason === null && result.previewDigest !== null
     && (result.existingAttempt === null
       || (result.existingAttempt.status === "pending" && result.existingAttempt.text === result.text));
+}
+
+/** The send request: what the host chose plus the digest of what they saw. The server re-renders everything else. */
+export function sendBody(previewed: PreviewedChatAnnouncement): string {
+  return JSON.stringify({ ...previewed.input, previewDigest: previewed.result.previewDigest });
+}
+
+export function withSendConflict(previewed: PreviewedChatAnnouncement, conflictReason: string): PreviewedChatAnnouncement {
+  return { ...previewed, conflictReason };
 }
 
 /** Only the newest begin() stays current; invalidate() (Cancel) makes every outstanding request stale. */

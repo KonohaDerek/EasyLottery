@@ -21,8 +21,10 @@ function json(route, status, body) {
 }
 
 async function installApi(page, { sendStatus = "succeeded", reconcileStatus = "succeeded", sendGate = null } = {}) {
-  const api = { attempts: [], previewPosts: 0, sendPosts: 0, reconcilePosts: 0 };
+  const api = { attempts: [], previewPosts: 0, sendPosts: 0, reconcilePosts: 0, prizeName: record.prizeName };
   const keyFor = body => `${drawId}:${body.platform}:${body.destinationId}:${Buffer.from(body.template).toString("hex").slice(0, 16)}`;
+  const render = body => body.template.replaceAll("{{winner}}", record.winnerDisplayName).replaceAll("{{prize}}", api.prizeName);
+  const digestFor = body => `${keyFor(body)}:${render(body)}`;
   await page.route("**/api/chat-announcements/destinations", route => json(route, 200, {
     destinations, variables: ["winner", "prize", "entryCount"], defaultTemplate
   }));
@@ -34,11 +36,11 @@ async function installApi(page, { sendStatus = "succeeded", reconcileStatus = "s
       api.previewPosts++;
       const body = request.postDataJSON();
       const destination = destinations.find(item => item.platform === body.platform && item.destinationId === body.destinationId);
-      const text = body.template.replaceAll("{{winner}}", record.winnerDisplayName).replaceAll("{{prize}}", record.prizeName);
+      const text = render(body);
       return json(route, 200, {
         drawId, platform: body.platform, destinationId: body.destinationId, winnerDisplayName: record.winnerDisplayName,
-        prizeName: record.prizeName, text, length: [...text].length, maxLength: destination.maxLength, templateVersion: "0123456789abcdef",
-        idempotencyKey: keyFor(body), errors: [], blockReason: destination.blockReason,
+        prizeName: api.prizeName, text, length: [...text].length, maxLength: destination.maxLength, templateVersion: "0123456789abcdef",
+        idempotencyKey: keyFor(body), previewDigest: digestFor(body), errors: [], blockReason: destination.blockReason,
         existingAttempt: api.attempts.find(item => item.idempotencyKey === keyFor(body)) ?? null
       });
     }
@@ -48,11 +50,12 @@ async function installApi(page, { sendStatus = "succeeded", reconcileStatus = "s
       const body = request.postDataJSON();
       const existing = api.attempts.find(item => item.idempotencyKey === keyFor(body));
       if (existing) return json(route, 200, existing);
+      if (body.previewDigest !== digestFor(body)) return json(route, 409, { error: "公告內容和預覽不同。", conflictReason: "preview_stale" });
       const now = new Date().toISOString();
       const attempt = {
         attemptId: `00000000-0000-4000-8000-00000000000${api.attempts.length + 1}`, drawId, idempotencyKey: keyFor(body),
         platform: body.platform, destinationId: body.destinationId, templateVersion: "0123456789abcdef",
-        text: body.template.replaceAll("{{winner}}", record.winnerDisplayName).replaceAll("{{prize}}", record.prizeName),
+        text: render(body),
         status: sendStatus, reasonCode: sendStatus === "unknown" ? "timeout" : null,
         providerMessageId: sendStatus === "succeeded" ? "mock-message-1" : null, createdAtUtc: now, updatedAtUtc: now
       };
@@ -162,4 +165,24 @@ test("an unknown attempt offers reconcile and shows the reconciled status", asyn
   await expect(attempt.getByRole("button", { name: "對帳" })).toHaveCount(0);
   expect(api.reconcilePosts).toBe(1);
   expect(api.sendPosts).toBe(1);
+});
+
+test("a send whose draw changed after the preview is refused until a fresh preview", async ({ page, baseURL }) => {
+  await installAdminToken(page);
+  const api = await installApi(page);
+  const panel = await openPanel(page, baseURL);
+  await panel.getByRole("button", { name: "預覽" }).click();
+  const send = panel.getByRole("button", { name: "送出公告" });
+  await expect(send).toBeEnabled();
+  api.prizeName = "更正特獎";
+  await send.click();
+  await expect(panel.getByRole("alert")).toContainText("請重新預覽");
+  await expect(send).toBeDisabled();
+  await expect(panel.getByTestId("chat-announcement-attempt")).toHaveCount(0);
+
+  await panel.getByRole("button", { name: "預覽" }).click();
+  await expect(panel.getByTestId("chat-announcement-preview-text")).toHaveText("🎉 恭喜 合成觀眾 1 抽中「更正特獎」！");
+  await send.click();
+  await expect(panel.getByTestId("chat-announcement-attempt")).toContainText("更正特獎");
+  expect(api.sendPosts).toBe(2);
 });

@@ -7,9 +7,11 @@ import {
   canSend,
   chatAnnouncementStatusLabels,
   createRequestGuard,
+  sendBody,
   sendConflictLabel,
   templateErrorLabel,
   upsertAttempt,
+  withSendConflict,
   type ChatAnnouncementAttempt,
   type ChatAnnouncementInput,
   type ChatAnnouncementPreview
@@ -31,7 +33,7 @@ function preview(overrides: Partial<ChatAnnouncementPreview> = {}): ChatAnnounce
   return {
     drawId, platform: "Mock", destinationId: "mock-room", winnerDisplayName: "合成觀眾", prizeName: "合成特獎",
     text: "恭喜 合成觀眾", length: 7, maxLength: 200, templateVersion: "0123456789abcdef",
-    idempotencyKey: `${drawId}:Mock:mock-room:0123456789abcdef`, errors: [], blockReason: null, existingAttempt: null,
+    idempotencyKey: `${drawId}:Mock:mock-room:0123456789abcdef`, previewDigest: "digest-a", errors: [], blockReason: null, existingAttempt: null,
     ...overrides
   };
 }
@@ -69,8 +71,26 @@ describe("canSend", () => {
     expect(canSend({ input, previewed: { input, result: preview({ existingAttempt: pending }) }, isSending: false })).toBe(false);
   });
 
+  it("stays disabled after a send conflict until a fresh preview replaces it", () => {
+    const previewed = { input, result: preview() };
+    for (const reason of ["preview_stale", "pending_text_mismatch"]) {
+      expect(canSend({ input, previewed: withSendConflict(previewed, reason), isSending: false })).toBe(false);
+    }
+    expect(canSend({ input, previewed: { input, result: preview({ previewDigest: "digest-b" }) }, isSending: false })).toBe(true);
+  });
+
+  it("refuses a preview without a digest, such as one whose text was withheld", () => {
+    expect(canSend({ input, previewed: { input, result: preview({ previewDigest: null }) }, isSending: false })).toBe(false);
+  });
+
   it("refuses while a send is in flight", () => {
     expect(canSend({ input, previewed: { input, result: preview() }, isSending: true })).toBe(false);
+  });
+});
+
+describe("sendBody", () => {
+  it("carries the confirmed input and the preview digest, never the rendered text, winner or prize", () => {
+    expect(JSON.parse(sendBody({ input, result: preview() }))).toEqual({ ...input, previewDigest: "digest-a" });
   });
 });
 
@@ -97,6 +117,7 @@ describe("labels", () => {
 
   it("explains a pending text conflict and keeps unknown conflict codes visible", () => {
     expect(sendConflictLabel("pending_text_mismatch")).toContain("內容與這次預覽不同");
+    expect(sendConflictLabel("preview_stale")).toContain("重新預覽");
     expect(sendConflictLabel("other_conflict")).toContain("other_conflict");
   });
 });
