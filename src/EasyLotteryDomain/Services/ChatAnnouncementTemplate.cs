@@ -28,7 +28,7 @@ public static partial class ChatAnnouncementTemplate
         new("Mock", 200, AllowsLineBreaks: false)
     ];
 
-    // Short record IDs (manual "A", "12") would match ordinary words, so they are not treated as identifying.
+    // Manual entry/group IDs shorter than this ("A", "12") would match ordinary words, so they are not treated as identifying.
     private const int MinimumIdentifyingLength = 4;
 
     public static ChatAnnouncementPlatformLimit? FindPlatform(string? platform) =>
@@ -82,7 +82,8 @@ public static partial class ChatAnnouncementTemplate
         if (TextLength(text) > limit.MaxLength) Add(new("too_long"));
         if (!limit.AllowsLineBreaks && text.Contains('\n')) Add(new("line_break_not_allowed"));
         if (text.Any(character => char.IsControl(character) && character != '\n')) Add(new("control_character"));
-        if (EmailLike().IsMatch(text) || ContainsAny(text, PrivateIdentifiers(record, values.Values)))
+        if (EmailLike().IsMatch(text) || ContainsAny(text, ExternalIdentifiers(record))
+            || ContainsAny(text, EntryIdentifiers(record, values.Values).Where(id => id.Trim().Length >= MinimumIdentifyingLength)))
             Add(new("private_identity"));
         if (ContainsAny(text, secrets)) Add(new("credential"));
 
@@ -91,25 +92,29 @@ public static partial class ChatAnnouncementTemplate
 
     private static string NormalizeLineBreaks(string value) => value.Replace("\r\n", "\n").Replace('\r', '\n');
 
-    /// <summary>Record identifiers that only the admin history may show; ones already inside a public value add nothing.</summary>
-    private static IEnumerable<string> PrivateIdentifiers(CoreLotteryDrawRecord record, IEnumerable<string> publicValues)
+    /// <summary>External account and interaction-source IDs: never public, whatever their length or overlap.</summary>
+    private static IEnumerable<string?> ExternalIdentifiers(CoreLotteryDrawRecord record) =>
+        (record.Participants ?? []).SelectMany(participant =>
+        {
+            IEnumerable<string?> ids = [participant.ExternalIdentity?.AccountId];
+            if (participant.InteractionSource is { } source)
+                ids = ids.Concat(new[] { source.RoundId, source.SnapshotId, source.AudienceProfileId }
+                    .SelectMany(id => new[] { id.ToString("D"), id.ToString("N") }));
+            return ids;
+        });
+
+    /// <summary>Manual entry and group IDs; ones already inside a public value add nothing.</summary>
+    private static IEnumerable<string> EntryIdentifiers(CoreLotteryDrawRecord record, IEnumerable<string> publicValues)
     {
         var visible = publicValues.ToArray();
-        return (record.Participants ?? []).SelectMany(participant =>
-            {
-                IEnumerable<string?> ids = [participant.ParticipantId, participant.LotteryGroupId, participant.ExternalIdentity?.AccountId];
-                if (participant.InteractionSource is { } source)
-                    ids = ids.Concat(new[] { source.RoundId, source.SnapshotId, source.AudienceProfileId }
-                        .SelectMany(id => new[] { id.ToString("D"), id.ToString("N") }));
-                return ids;
-            })
+        return (record.Participants ?? [])
+            .SelectMany(participant => new[] { participant.ParticipantId, participant.LotteryGroupId })
             .OfType<string>()
             .Where(id => !visible.Any(value => value.Contains(id.Trim(), StringComparison.OrdinalIgnoreCase)));
     }
 
-    private static bool ContainsAny(string text, IEnumerable<string> values) =>
-        values.Any(value => value is not null && value.Trim().Length >= MinimumIdentifyingLength
-            && text.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static bool ContainsAny(string text, IEnumerable<string?> values) =>
+        values.Any(value => !string.IsNullOrWhiteSpace(value) && text.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase));
 
     [GeneratedRegex(@"\{\{(?<name>[^{}]*)\}\}")]
     private static partial Regex Placeholder();

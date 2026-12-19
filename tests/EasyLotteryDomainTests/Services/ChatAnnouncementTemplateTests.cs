@@ -142,11 +142,67 @@ public sealed class ChatAnnouncementTemplateTests
     }
 
     [TestMethod]
-    public void Render_RejectsConfiguredCredentials()
+    [DataRow("synthetic-account-1", "synthetic-account-1")]
+    [DataRow("Alice abc", "abc")]
+    [DataRow("合成觀眾", "x7")]
+    public void Render_ExternalAccountIdIsRejectedEvenInsideTheWinnerNameOrWhenShort(string winner, string accountId)
     {
-        var rendering = ChatAnnouncementTemplate.Render("key sk-synthetic-secret", Record(), YouTube, ["sk-synthetic-secret", ""]);
+        var record = Record(winner: winner);
+        record.Participants[0].ExternalIdentity!.AccountId = accountId;
+
+        var rendering = ChatAnnouncementTemplate.Render($"恭喜 {{{{winner}}}} {accountId}", record, YouTube, []);
+
+        CollectionAssert.AreEqual(new[] { new ChatAnnouncementTemplateError("private_identity") }, rendering.Errors.ToArray());
+    }
+
+    [TestMethod]
+    public void Render_ExternalIdOverlappingAPublicValueIsStillRejected()
+    {
+        var record = Record();
+        record.PrizeName = "synthetic-account-1 簽名卡";
+
+        var rendering = ChatAnnouncementTemplate.Render("恭喜 {{winner}} 抽中 {{prize}}", record, YouTube, []);
+
+        Assert.IsTrue(rendering.Errors.Contains(new ChatAnnouncementTemplateError("private_identity")));
+    }
+
+    [TestMethod]
+    public void Render_InteractionSourceIdOverlappingAPublicValueIsStillRejected()
+    {
+        var record = Record(winner: "6f1c0b9e-2a64-4c55-9d70-0d3b1f6a7c22");
+
+        Assert.IsTrue(ChatAnnouncementTemplate.Render("恭喜 {{winner}}", record, YouTube, []).Errors
+            .Contains(new ChatAnnouncementTemplateError("private_identity")));
+    }
+
+    [TestMethod]
+    [DataRow("key sk-synthetic-secret", "sk-synthetic-secret")]
+    [DataRow("key k9z", "k9z")]
+    public void Render_RejectsConfiguredCredentialsOfAnyLength(string template, string secret)
+    {
+        var rendering = ChatAnnouncementTemplate.Render(template, Record(), YouTube, [secret, ""]);
 
         CollectionAssert.AreEqual(new[] { new ChatAnnouncementTemplateError("credential") }, rendering.Errors.ToArray());
+    }
+
+    [TestMethod]
+    public void Render_CredentialOverlappingAPublicValueIsStillRejected()
+    {
+        var record = Record();
+        record.PrizeName = "sk-synthetic-secret";
+
+        Assert.IsTrue(ChatAnnouncementTemplate.Render("{{prize}}", record, YouTube, ["sk-synthetic-secret"]).Errors
+            .Contains(new ChatAnnouncementTemplateError("credential")));
+    }
+
+    [TestMethod]
+    public void Render_ShortManualEntryIdsAreNotTreatedAsIdentifying()
+    {
+        var record = Record();
+        record.Participants[1].ParticipantId = "A";
+        record.Participants[1].LotteryGroupId = "12";
+
+        Assert.AreEqual(0, ChatAnnouncementTemplate.Render("A 恭喜 {{winner}} 12", record, YouTube, []).Errors.Count);
     }
 
     [TestMethod]
