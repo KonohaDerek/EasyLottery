@@ -22,8 +22,9 @@ OBS 投影 `CoreLotteryStageSnapshot` 是白名單：`stageId`、`revision`、`p
 - 每次實際變更遞增 `Revision`。沒有變更時（內容相同的顯示更新、沒有倒數時取消倒數、尚未建立舞台時保存抽獎）不遞增也不寫檔，YAML 不輪替備份，SQLite 不重寫文件。
 - `POST /api/lottery-draw-records` 在 `IsNew` 時，保存成功後再寫一次舞台（`CoreLotteryStage.RecordReveal(drawnAtUtc, now)`）：遞增 revision、清除倒數，然後廣播。這次寫入在同一個 gate 或交易內核對紀錄的 `DrawnAtUtc >= RoundStartedAtUtc`；若兩次寫入之間已有 new-round 或 rotate（rotate 也會重設本輪起點），紀錄屬於已結束的一輪，舞台不寫也不廣播，新一輪的倒數與 revision 不受影響。同一 drawId 重送（冪等 200）不變更舞台。舞台寫入失敗只記 warning，不把已保存的抽獎回應變成未知結果。
 - `import-yaml`（SQLite）與設定備份還原可能整份替換抽獎紀錄，完成後遞增既有舞台的 revision 並廣播，讓 overlay 重新取得結果；沒有舞台時不建立。
+- SQLite 設定備份是整個資料庫檔，其中可能帶著較舊的舞台（已輪替掉的 StageId、較小的 revision）。還原不採用備份裡的舞台：在與舞台寫入互斥的鎖內讀出目前舞台，把備份複製成暫存檔，在暫存檔寫回目前舞台（StageId 不變，revision 取兩者較大值），再以 rename 換入並清除連線池；還原前沒有舞台就維持沒有。端點接著遞增 revision（即 max(目前, 備份) + 1），依還原後的抽獎紀錄投影並廣播到目前的 group。舊 StageId 的 token 在還原後與重啟後都讀不到。YAML 的舞台在獨立檔案，不在設定備份內。
 - 兩次寫入不是原子操作。若程序在兩者之間中止，結果仍會出現在下一次 snapshot（由紀錄推導），只是 revision 沒有遞增、倒數沒有清除。用戶端因此套用 revision 大於或等於目前值的 snapshot，揭曉再以 drawId 去重。
-- `rotate` 產生新 `StageId`、開新一輪並清除倒數。提交後、投影新舞台前，先推送 `null` 給舊 group，讓開著的舊 overlay 進入安全狀態。這次推送使用 5 秒上限的獨立取消，不綁管理請求的 `RequestAborted`，管理頁中途關閉也不會漏送。
+- `rotate` 產生新 `StageId`、開新一輪並清除倒數。提交後、投影新舞台前，先推送 `null` 給舊 group，讓開著的舊 overlay 進入安全狀態。這次推送使用 5 秒上限的獨立取消，不綁管理請求的 `RequestAborted`，管理頁中途關閉也不會漏送。輪替已提交，所以推送失敗或逾時只記 warning，端點照常回傳新舞台，避免管理者以為失敗而重試、再輪替一次。
 
 ## 讀取與授權
 
@@ -41,8 +42,8 @@ OBS 投影 `CoreLotteryStageSnapshot` 是白名單：`stageId`、`revision`、`p
 ## 測試策略
 
 - API（MSTest + WebApplicationFactory）：授權矩陣（匿名、管理、正確或錯誤 OBS token、過期、撤銷、control 簽發）、投影白名單、揭曉與冪等重送、new-round、rotate、YAML 與 SQLite 重啟後保留。
-- API 另測：舊一輪抽獎的舞台更新晚於 new-round 或 rotate 加倒數時不寫不播（YAML、SQLite）、未變更時不寫檔、最多 10 筆且新到舊、SQLite import-yaml 遞增 revision。
-- Hub（SignalR client 走 TestServer）：加入即收 snapshot、無效 token 被拒、事件 revision 遞增、重連取得目前狀態、rotate 推 null（含管理請求在提交後取消）、撤銷後下一筆更新不送達。
+- API 另測：舊一輪抽獎的舞台更新晚於 new-round 或 rotate 加倒數時不寫不播（YAML、SQLite）、未變更時不寫檔、最多 10 筆且新到舊、SQLite import-yaml 遞增 revision、SQLite 設定備份還原保留目前舞台（輪替前的備份、建立舞台前的備份，含 Hub 通知與重啟後狀態）。
+- Hub（SignalR client 走 TestServer）：加入即收 snapshot、無效 token 被拒、事件 revision 遞增、重連取得目前狀態、rotate 推 null（通知送出前取消管理請求仍送達；通知失敗時 rotate 仍回傳新舞台）、撤銷後下一筆更新不送達。
 - E2E：Playwright 對真實 API 跑授權與揭曉流程；後續 ticket 加 overlay 視覺與管理頁還原。
 - 原生 OBS 為人工待驗收（#269）。
 
