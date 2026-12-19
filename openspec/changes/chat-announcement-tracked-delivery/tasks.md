@@ -10,10 +10,10 @@
 
 ## 3. API
 
-- [ ] 3.1 新增 `IChatAnnouncementAdapter` port 與只在 Development＋Testing 旗標註冊的 `MockChatAnnouncementAdapter`。
-- [ ] 3.2 新增 `ChatAnnouncementService`：目的地與阻擋原因、預覽、送出（逾時 → unknown）、對帳。
-- [ ] 3.3 新增 admin-only 端點並在 `Program.cs` 註冊。
-- [ ] 3.4 API 整合測試：權限、阻擋、預覽不寫入、404、並行冪等、failed、unknown、對帳、重整查詢、紀錄不變、YAML 與 SQLite（`dotnet test tests/EasyLotteryAPITests`）。
+- [x] 3.1 新增 `IChatAnnouncementAdapter` port 與只在 Development＋Testing 旗標註冊的 `MockChatAnnouncementAdapter`。
+- [x] 3.2 新增 `ChatAnnouncementService`：目的地與阻擋原因、預覽、送出（逾時 → unknown）、對帳。
+- [x] 3.3 新增 admin-only 端點並在 `Program.cs` 註冊。
+- [x] 3.4 API 整合測試：權限、阻擋、預覽不寫入、404、並行冪等、failed、unknown、對帳、重整查詢、紀錄不變、YAML 與 SQLite（`dotnet test tests/EasyLotteryAPITests`）。
 
 ## 4. Vue
 
