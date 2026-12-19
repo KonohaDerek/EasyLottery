@@ -23,4 +23,4 @@
 
 ## 5. 驗證
 
-- [ ] 5.1 以 Development API＋mock adapter 實際操作 app，記錄指令與結果；跑 `openspec validate --all --strict` 與全部測試。
+- [x] 5.1 以 Development API＋mock adapter 實際操作 app，記錄指令與結果；跑 `openspec validate --all --strict` 與全部測試。
