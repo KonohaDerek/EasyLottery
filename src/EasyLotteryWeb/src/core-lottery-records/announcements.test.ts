@@ -57,6 +57,11 @@ describe("canSend", () => {
     expect(canSend({ input, previewed: { input, result: preview({ existingAttempt: attempt() }) }, isSending: false })).toBe(false);
   });
 
+  it("allows resuming a pending attempt that never reached the adapter", () => {
+    const pending = attempt({ status: "pending", providerMessageId: null });
+    expect(canSend({ input, previewed: { input, result: preview({ existingAttempt: pending }) }, isSending: false })).toBe(true);
+  });
+
   it("refuses while a send is in flight", () => {
     expect(canSend({ input, previewed: { input, result: preview() }, isSending: true })).toBe(false);
   });

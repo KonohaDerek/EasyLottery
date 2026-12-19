@@ -65,6 +65,15 @@ public sealed class ChatAnnouncementTemplateTests
     }
 
     [TestMethod]
+    public void Render_CountsSupplementaryCharactersOnce()
+    {
+        var exactly200 = string.Concat(Enumerable.Repeat("🎉", 200));
+        Assert.AreEqual(200, ChatAnnouncementTemplate.TextLength(exactly200));
+        Assert.AreEqual(0, ChatAnnouncementTemplate.Render(exactly200, Record(), YouTube, []).Errors.Count);
+        Assert.IsTrue(ChatAnnouncementTemplate.Render(exactly200 + "🎉", Record(), YouTube, []).Errors.Contains(new ChatAnnouncementTemplateError("too_long")));
+    }
+
+    [TestMethod]
     public void Render_EnforcesPlatformLengthLimits()
     {
         var exactly200 = new string('好', 200);

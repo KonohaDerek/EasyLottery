@@ -175,7 +175,8 @@ async function reconcile(attempt: ChatAnnouncementAttempt) {
     if (error instanceof ApiError && error.status === 409) {
       const refreshed = await apiRequest<{ items: ChatAnnouncementAttempt[] }>(announcementsPath(props.drawId)).catch(() => null);
       if (current === version && refreshed) attempts.value = refreshed.data.items;
-      actionError.value = "這筆公告已有最終結果，不需要對帳。";
+      // 409 means either the attempt already settled or no adapter can reconcile it; the server says which.
+      actionError.value = error.message;
     } else {
       actionError.value = accessMessage(error, "對帳暫時無法完成，請稍後重試。");
     }
@@ -242,7 +243,7 @@ watch(() => props.drawId, () => { void load(); }, { immediate: true });
         <ul v-if="previewed.result.errors.length > 0" class="chat-announcement-errors" aria-label="模板錯誤">
           <li v-for="(error, index) in previewed.result.errors" :key="`${error.code}:${index}`">{{ templateErrorLabel(error) }}</li>
         </ul>
-        <p v-if="previewed.result.existingAttempt" class="chat-announcement-existing" data-testid="chat-announcement-existing">
+        <p v-if="previewed.result.existingAttempt && previewed.result.existingAttempt.status !== 'pending'" class="chat-announcement-existing" data-testid="chat-announcement-existing">
           這則公告已於 {{ formatDate(previewed.result.existingAttempt.createdAtUtc) }} 建立送出紀錄（{{ chatAnnouncementStatusLabels[previewed.result.existingAttempt.status] }}），不會重複送出。
         </p>
       </section>

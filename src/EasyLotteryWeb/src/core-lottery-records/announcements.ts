@@ -139,7 +139,9 @@ export function canSend(state: ChatAnnouncementSendState): boolean {
   if (isSending || !input || !previewed) return false;
   if (!sameChatAnnouncementInput(input, previewed.input)) return false;
   const { result } = previewed;
-  return result.errors.length === 0 && result.blockReason === null && result.existingAttempt === null;
+  // A pending attempt never reached the adapter, so the server lets the next send claim it.
+  return result.errors.length === 0 && result.blockReason === null
+    && (result.existingAttempt === null || result.existingAttempt.status === "pending");
 }
 
 export function upsertAttempt(attempts: readonly ChatAnnouncementAttempt[], attempt: ChatAnnouncementAttempt): ChatAnnouncementAttempt[] {

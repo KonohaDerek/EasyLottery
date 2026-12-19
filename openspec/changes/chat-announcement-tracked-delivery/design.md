@@ -36,7 +36,7 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 ## 模板與檢查
 
 - 變數白名單：`{{winner}}`、`{{prize}}`、`{{entryCount}}`，值只取自伺服器讀出的 `CoreLotteryDrawRecord`。
-- 平台限制：YouTube 200／不可換行、Twitch 500／不可換行、Discord 2000／可換行、Mock 200／不可換行。
+- 平台限制（以 Unicode 字元計，emoji 算 1）：YouTube 200／不可換行、Twitch 500／不可換行、Discord 2000／可換行、Mock 200／不可換行。
 - 拒絕：未知或格式錯誤的 `{{…}}`、空白結果、控制字元（Discord 允許 `\n`）、超長、email 形式字串、紀錄中的外部帳號 ID、互動來源 ID、籤 ID、群組 ID，以及已設定的平台 ApiKey／AccessToken。錯誤訊息不回顯私有值。
 
 ## 目的地與阻擋原因
@@ -48,7 +48,9 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 3. `connection_not_verified`：#304 狀態不是 `connected`（Mock 由 adapter 自行代表已連線）。
 4. `permission_missing`：adapter `CanSend(destinationId)` 為 false。
 
-被阻擋時不建立 attempt、不呼叫外部服務。同 key 已有非 pending attempt 時直接回傳該 attempt。
+被阻擋時不建立 attempt、不呼叫外部服務。同 key 已有非 pending attempt 時直接回傳該 attempt；停在 pending 的 attempt 可由下一次送出接手，UI 也允許。
+
+完整文件寫入（legacy `IEasyLotteryConfigStore.SaveAsync`、YAML 原始設定編輯器）一律保留儲存中的 `ChatAnnouncementAttempts`，避免過期快照刪掉 attempt 而造成重送；YAML 匯入 SQLite 時保留 YAML 帶來的 attempt。
 
 ## Adapter port
 
@@ -64,7 +66,7 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 - `POST /api/lottery-draw-records/{drawId}/announcements/preview`
 - `POST /api/lottery-draw-records/{drawId}/announcements`：201 新 attempt、200 既有、400 模板錯誤、404 無紀錄、409 阻擋。
 - `GET /api/lottery-draw-records/{drawId}/announcements`
-- `POST /api/lottery-draw-records/{drawId}/announcements/{attemptId}/reconcile`：只接受 sending／unknown，否則 409。
+- `POST /api/lottery-draw-records/{drawId}/announcements/{attemptId}/reconcile`：只接受 unknown，以及超過送出逾時仍停在 sending 的嘗試（行程中斷遺留）；仍在逾時內的 sending、已終態或無 adapter 回 409。
 
 ## UI
 

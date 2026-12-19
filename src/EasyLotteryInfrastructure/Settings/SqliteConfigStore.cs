@@ -42,7 +42,8 @@ public sealed class SqliteConfigStore(
             document.DrawingRules = current.DrawingRules;
         }
         // Only ChatAnnouncementAttemptRepository writes attempts; a caller's stale full snapshot must not drop them.
-        document.ChatAnnouncementAttempts = current.ChatAnnouncementAttempts;
+        // A document this store did not load (the YAML import) brings its own attempts.
+        if (baseline is not null) document.ChatAnnouncementAttempts = current.ChatAnnouncementAttempts;
         await WriteDocumentAsync(connection, transaction, document, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (baseline is not null) baseline.DrawingRulesJson = SerializeDrawingRules(document);

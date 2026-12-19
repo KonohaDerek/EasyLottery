@@ -29,6 +29,7 @@ public sealed class ChatAnnouncementService(
     IInteractionsYamlDocumentRepository interactions,
     IEnumerable<IChatAnnouncementAdapter> adapters,
     IConfiguration configuration,
+    TimeProvider timeProvider,
     ILogger<ChatAnnouncementService> logger)
 {
     private readonly IReadOnlyDictionary<string, IChatAnnouncementAdapter> _adapters = adapters
@@ -92,6 +93,13 @@ public sealed class ChatAnnouncementService(
         var (result, failure) = await CallAdapterAsync(attempt, async token => await adapter.SendAsync(Message(attempt), token));
         return new ChatAnnouncementSendResult(await CompleteAsync(attempt, result, failure ?? "adapter_error"), Claimed: true);
     }
+
+    /// <summary>
+    /// A sending attempt younger than the send timeout may still get its adapter answer; reconciling it now would
+    /// report a misleading unknown. Older ones were stranded by a crash and can be reconciled.
+    /// </summary>
+    public bool IsStillSending(ChatAnnouncementAttempt attempt) =>
+        attempt.Status == ChatAnnouncementStatus.Sending && timeProvider.GetUtcNow() - attempt.UpdatedAtUtc < SendTimeout;
 
     /// <returns>Null when no adapter is registered for the attempt's platform.</returns>
     public async Task<ChatAnnouncementAttempt?> ReconcileAsync(ChatAnnouncementAttempt attempt)

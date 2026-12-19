@@ -41,7 +41,7 @@ internal static class ChatAnnouncementEndpoints
             var rendering = prepared.Rendering;
             return Results.Ok(new ChatAnnouncementPreviewResponse(
                 drawId, limit.Platform, prepared.DestinationId, prepared.Record.WinnerDisplayName, prepared.Record.PrizeName,
-                rendering.Text, rendering.Text.Length, limit.MaxLength, rendering.TemplateVersion, prepared.IdempotencyKey,
+                rendering.Text, ChatAnnouncementTemplate.TextLength(rendering.Text), limit.MaxLength, rendering.TemplateVersion, prepared.IdempotencyKey,
                 rendering.Errors, prepared.BlockReason, prepared.ExistingAttempt));
         }).RequireRateLimiting("sensitive");
 
@@ -97,6 +97,9 @@ internal static class ChatAnnouncementEndpoints
             if (attempt is null || attempt.DrawId != drawId) return Results.NotFound(new { error = "尚未找到此公告送出紀錄。" });
             if (!ChatAnnouncementStatus.CanReconcile(attempt.Status))
                 return Results.Conflict(new { error = "只有送出中或結果未知的公告可以對帳。" });
+
+            if (service.IsStillSending(attempt))
+                return Results.Conflict(new { error = "公告仍在送出中，請等送出逾時後再對帳。" });
 
             var reconciled = await service.ReconcileAsync(attempt);
             return reconciled is null

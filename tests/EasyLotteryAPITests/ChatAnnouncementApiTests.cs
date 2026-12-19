@@ -238,6 +238,50 @@ public sealed class ChatAnnouncementApiTests
     }
 
     [TestMethod]
+    public async Task YamlImportIntoSqlite_KeepsAttempts()
+    {
+        using var directory = new TestDirectory();
+        await using (var yamlFactory = CreateFactory(directory.Path, new ScriptedChatAdapter()))
+        {
+            using var yamlClient = AdminClient(yamlFactory);
+            await SaveDrawAsync(yamlClient);
+            await SendAsync(yamlClient, Body(), HttpStatusCode.Created);
+        }
+
+        await using var factory = CreateFactory(directory.Path, new ScriptedChatAdapter(), sqlite: true);
+        using var client = AdminClient(factory);
+        using var import = await client.PostAsync("/api/storage/import-yaml", content: null);
+        Assert.AreEqual(HttpStatusCode.OK, import.StatusCode);
+
+        Assert.AreEqual(1, await CountAttemptsAsync(client));
+    }
+
+    [TestMethod]
+    public async Task Reconcile_WaitsForAnInFlightSendButRecoversAStrandedOne()
+    {
+        using var directory = new TestDirectory();
+        var adapter = new ScriptedChatAdapter { ReconcileResult = new ChatAnnouncementDeliveryResult.Delivered("provider-message-1") };
+        await using var factory = CreateFactory(directory.Path, adapter, sendTimeoutSeconds: 0.5);
+        using var client = AdminClient(factory);
+        await SaveDrawAsync(client);
+        var repository = factory.Services.GetRequiredService<ChatAnnouncementAttemptRepository>();
+        var (sending, _) = await repository.GetOrCreatePendingAsync(
+            new ChatAnnouncementAttemptDraft(DrawId, "Mock", "mock-room", ExpectedVersion(Template), "恭喜 合成觀眾 抽中 合成禮盒！"));
+        Assert.IsTrue(await repository.TryClaimAsync(sending.AttemptId));
+        var path = $"/api/lottery-draw-records/{DrawId:D}/announcements/{sending.AttemptId:D}/reconcile";
+
+        using var inFlight = await client.PostAsync(path, null);
+        Assert.AreEqual(HttpStatusCode.Conflict, inFlight.StatusCode);
+        Assert.AreEqual(0, adapter.ReconcileCalls);
+
+        await Task.Delay(TimeSpan.FromSeconds(0.7));
+        using var stranded = await client.PostAsync(path, null);
+        Assert.AreEqual(HttpStatusCode.OK, stranded.StatusCode);
+        Assert.AreEqual("succeeded", (await ReadJsonAsync(stranded)).GetProperty("status").GetString());
+        Assert.AreEqual(0, adapter.SendCalls);
+    }
+
+    [TestMethod]
     public async Task Reconcile_RequiresAnUnsettledAttemptOfThisDraw()
     {
         using var directory = new TestDirectory();

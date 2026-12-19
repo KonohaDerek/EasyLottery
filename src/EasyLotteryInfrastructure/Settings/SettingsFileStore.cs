@@ -87,6 +87,8 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
         var document = string.IsNullOrWhiteSpace(mergedYaml)
             ? new EasyLotteryConfigDocument()
             : _deserializer.Deserialize<EasyLotteryConfigDocument>(mergedYaml) ?? new EasyLotteryConfigDocument();
+        // Same as SQLite: the raw config editor cannot drop or rewrite chat announcement attempts.
+        document.ChatAnnouncementAttempts = currentDocument.ChatAnnouncementAttempts;
         await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 

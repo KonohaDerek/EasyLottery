@@ -40,6 +40,9 @@ public static partial class ChatAnnouncementTemplate
         return Convert.ToHexString(hash)[..16].ToLowerInvariant();
     }
 
+    /// <summary>Platform limits count characters, so an emoji or other supplementary character counts once.</summary>
+    public static int TextLength(string text) => text.EnumerateRunes().Count();
+
     public static string IdempotencyKey(Guid drawId, string platform, string destinationId, string templateVersion) =>
         $"{drawId:D}:{platform}:{destinationId}:{templateVersion}";
 
@@ -76,7 +79,7 @@ public static partial class ChatAnnouncementTemplate
             Add(new("malformed_placeholder"));
 
         if (string.IsNullOrWhiteSpace(text)) Add(new("empty_text"));
-        if (text.Length > limit.MaxLength) Add(new("too_long"));
+        if (TextLength(text) > limit.MaxLength) Add(new("too_long"));
         if (!limit.AllowsLineBreaks && text.Contains('\n')) Add(new("line_break_not_allowed"));
         if (text.Any(character => char.IsControl(character) && character != '\n')) Add(new("control_character"));
         if (EmailLike().IsMatch(text) || ContainsAny(text, PrivateIdentifiers(record, values.Values)))
