@@ -17,6 +17,7 @@ namespace EasyLotteryDomain.Models.Config
 
         public List<ActivityResultRecord> ActivityResults { get; set; } = new();
         public List<CoreLotteryDrawRecord> CoreLotteryDrawRecords { get; set; } = [];
+        public List<ChatAnnouncementAttempt> ChatAnnouncementAttempts { get; set; } = [];
 
         public List<DrawingRulePreset> DrawingRulePresets { get; set; } = new();
 
