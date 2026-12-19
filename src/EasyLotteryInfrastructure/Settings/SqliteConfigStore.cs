@@ -15,6 +15,8 @@ public sealed class SqliteConfigStore(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ConditionalWeakTable<EasyLotteryConfigDocument, SettingsBaseline> _loadedDocuments = new();
+    // Stage writes and backup restores take turns, so a restore cannot drop a stage write made while it swaps the file.
+    private readonly SemaphoreSlim _stageGate = new(1, 1);
 
     public async Task<EasyLotteryConfigDocument> LoadAsync(CancellationToken cancellationToken = default)
     {
@@ -71,18 +73,67 @@ public sealed class SqliteConfigStore(
         return result;
     }
 
-    /// <summary>Commits without rewriting the document when the update reports no change.</summary>
+    /// <summary>For OBS stage writes. Commits without rewriting the document when the update reports no change.</summary>
     public async Task<TResult> MutateSettingsIfChangedAsync<TResult>(
         Func<EasyLotteryConfigDocument, (TResult Result, bool Changed)> update,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await OpenAsync(cancellationToken);
-        await using var transaction = connection.BeginTransaction(deferred: false);
-        var document = await ReadDocumentAsync(connection, transaction, cancellationToken);
-        var (result, changed) = update(document);
-        if (changed) await WriteDocumentAsync(connection, transaction, document, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        await _stageGate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var connection = await OpenAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction(deferred: false);
+            var document = await ReadDocumentAsync(connection, transaction, cancellationToken);
+            var (result, changed) = update(document);
+            if (changed) await WriteDocumentAsync(connection, transaction, document, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        finally
+        {
+            _stageGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Replaces the database file with a backup copy. Like <see cref="SaveAsync"/>, a restore does not own the OBS stage:
+    /// the current one stays, with a revision no lower than the backup's, and none comes back when none exists now.
+    /// </summary>
+    public async Task RestoreDatabaseAsync(string backupPath, string databasePath, CancellationToken cancellationToken)
+    {
+        await _stageGate.WaitAsync(cancellationToken);
+        var staging = $"{databasePath}.restoring.{Guid.NewGuid():N}";
+        try
+        {
+            CoreLotteryStage? stage;
+            await using (var connection = await OpenAsync(cancellationToken))
+                stage = (await ReadDocumentAsync(connection, null, cancellationToken)).CoreLotteryStage;
+
+            File.Copy(backupPath, staging);
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = staging, Pooling = false }.ToString()))
+            {
+                await connection.OpenAsync(cancellationToken);
+                await using var transaction = connection.BeginTransaction(deferred: false);
+                var document = await ReadDocumentAsync(connection, transaction, cancellationToken);
+                if (stage is not null && document.CoreLotteryStage is { } restored)
+                    stage.Revision = Math.Max(stage.Revision, restored.Revision);
+                if (stage is not null || document.CoreLotteryStage is not null)
+                {
+                    document.CoreLotteryStage = stage;
+                    await WriteDocumentAsync(connection, transaction, document, cancellationToken);
+                }
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            File.Move(staging, databasePath, overwrite: true);
+            // Pooled connections still hold the replaced file and would fail every write as a readonly database.
+            SqliteConnection.ClearPool(new SqliteConnection(options.Value.ConnectionString));
+        }
+        finally
+        {
+            File.Delete(staging);
+            _stageGate.Release();
+        }
     }
 
     private static async Task<EasyLotteryConfigDocument> ReadDocumentAsync(

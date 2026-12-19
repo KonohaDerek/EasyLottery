@@ -77,7 +77,7 @@ public sealed class SqliteConfigRepository(
         var backupPath = Path.Combine(GetBackupDirectory(), id);
         if (!File.Exists(backupPath)) throw new FileNotFoundException("找不到指定的 SQLite 備份。", id);
         CreateBackup();
-        File.Copy(backupPath, _databasePath, overwrite: true);
+        await store.RestoreDatabaseAsync(backupPath, _databasePath, cancellationToken);
         await store.LoadAsync(cancellationToken);
     }
 

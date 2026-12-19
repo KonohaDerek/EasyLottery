@@ -1,8 +1,10 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Channels;
 using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
+using EasyLotteryApplication.Settings;
 using EasyLotteryInfrastructure.Settings;
 using EasyLotteryInfrastructure.Storage;
 using Microsoft.AspNetCore.Http.Connections;
@@ -197,6 +199,97 @@ public sealed class CoreLotteryStageHubTests
         {
             DeleteDirectory(directory);
         }
+    }
+
+    [TestMethod]
+    public async Task SqliteBackupRestore_KeepsTheRotatedStageAndTellsItsOverlays()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            Guid oldStageId, stageId;
+            long revision;
+            await using (var factory = CreateFactory(directory, "sqlite"))
+            {
+                using var admin = AdminClient(factory);
+                oldStageId = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid();
+                var backupId = await CreateSettingsBackupAsync(factory, admin);
+
+                stageId = (await ReadJsonAsync(await admin.PostAsync("/api/core-lottery/stage/rotate", null))).GetProperty("stageId").GetGuid();
+                await admin.PutAsJsonAsync("/api/core-lottery/stage/display", new { participantCount = 6, entryCount = 9, currentPrize = "還原後獎" });
+                Assert.AreEqual(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/lottery-draw-records", DrawRequest(Guid.NewGuid(), "備份後得獎者", "還原後獎"))).StatusCode);
+                await using var overlay = await JoinAsync(factory, stageId, ReadToken(factory, stageId));
+                var beforeRestore = (await overlay.NextAsync())!.Value;
+                Assert.AreEqual(1, beforeRestore.GetProperty("reveals").GetArrayLength());
+
+                Assert.AreEqual(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/settings/backups/{backupId}/restore", null)).StatusCode);
+
+                var told = (await overlay.NextAsync())!.Value;
+                Assert.AreEqual(stageId, told.GetProperty("stageId").GetGuid());
+                revision = told.GetProperty("revision").GetInt64();
+                Assert.IsTrue(revision > beforeRestore.GetProperty("revision").GetInt64(), $"revision {revision} after restore");
+                Assert.AreEqual(6, told.GetProperty("participantCount").GetInt32());
+                Assert.AreEqual(0, told.GetProperty("reveals").GetArrayLength(), "reveals come from the restored draw records");
+                await AssertStageAsync(factory, admin, stageId, revision, oldStageId);
+            }
+
+            await using (var restarted = CreateFactory(directory, "sqlite"))
+            {
+                using var admin = AdminClient(restarted);
+                await AssertStageAsync(restarted, admin, stageId, revision, oldStageId);
+            }
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [TestMethod]
+    public async Task SqliteBackupRestore_FromBeforeTheStageExistedKeepsTheStage()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory, "sqlite");
+            using var admin = AdminClient(factory);
+            var backupId = await CreateSettingsBackupAsync(factory, admin);
+            var stageId = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid();
+            await admin.PutAsJsonAsync("/api/core-lottery/stage/display", new { participantCount = 2, entryCount = 2, currentPrize = "無舞台備份" });
+            await using var overlay = await JoinAsync(factory, stageId, ReadToken(factory, stageId));
+            var beforeRestore = (await overlay.NextAsync())!.Value.GetProperty("revision").GetInt64();
+
+            Assert.AreEqual(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/settings/backups/{backupId}/restore", null)).StatusCode);
+
+            var told = (await overlay.NextAsync())!.Value;
+            Assert.AreEqual(stageId, told.GetProperty("stageId").GetGuid());
+            Assert.IsTrue(told.GetProperty("revision").GetInt64() > beforeRestore);
+            await AssertStageAsync(factory, admin, stageId, told.GetProperty("revision").GetInt64());
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    private static async Task<string> CreateSettingsBackupAsync(WebApplicationFactory<Program> factory, HttpClient admin)
+    {
+        await factory.Services.GetRequiredService<IEasyLotteryConfigRepository>().UpdateAsync(_ => true, CancellationToken.None);
+        using var backups = await admin.GetAsync("/api/settings/backups");
+        return (await ReadJsonAsync(backups)).EnumerateArray().First().GetProperty("id").GetString()!;
+    }
+
+    private static async Task AssertStageAsync(
+        WebApplicationFactory<Program> factory, HttpClient admin, Guid stageId, long revision, Guid? rotatedAwayStageId = null)
+    {
+        var current = await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"));
+        Assert.AreEqual(stageId, current.GetProperty("stageId").GetGuid());
+        Assert.AreEqual(revision, current.GetProperty("revision").GetInt64());
+        using var obs = TokenClient(factory, ReadToken(factory, stageId));
+        Assert.AreEqual(HttpStatusCode.OK, (await obs.GetAsync($"/api/core-lottery/stage/{stageId}")).StatusCode);
+        if (rotatedAwayStageId is not { } oldStageId) return;
+        using var oldObs = TokenClient(factory, ReadToken(factory, oldStageId));
+        Assert.AreEqual(HttpStatusCode.NotFound, (await oldObs.GetAsync($"/api/core-lottery/stage/{oldStageId}")).StatusCode);
     }
 
     private static string ReadToken(WebApplicationFactory<Program> factory, Guid stageId) =>
