@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Threading.Channels;
 using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
+using EasyLotteryInfrastructure.Settings;
+using EasyLotteryInfrastructure.Storage;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
@@ -149,8 +151,47 @@ public sealed class CoreLotteryStageHubTests
             await revoked.NextAsync();
             using var owner = TokenClient(factory, revocable);
             Assert.AreEqual(System.Net.HttpStatusCode.NoContent, (await owner.DeleteAsync("/api/session")).StatusCode);
-            await revoked.Closed.Task.WaitAsync(TimeSpan.FromSeconds(25));
+            await admin.PostAsJsonAsync("/api/core-lottery/stage/countdown", new { seconds = 5 });
+            Assert.IsNotNull(await rejoined.NextAsync(), "the update is broadcast to connections that still hold a valid token");
+            Assert.IsFalse(await revoked.HasMoreAsync(TimeSpan.FromMilliseconds(500)), "a revoked token must not receive the next update");
+            await revoked.Closed.Task.WaitAsync(Wait);
             Assert.AreEqual(HubConnectionState.Disconnected, revoked.Connection.State);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [TestMethod]
+    public async Task JoinStage_RotationReachesOldOverlaysEvenWhenTheAdminRequestIsCancelled()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory);
+            using var admin = AdminClient(factory);
+            var stageId = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid();
+            var oldToken = ReadToken(factory, stageId);
+            await using var old = await JoinAsync(factory, stageId, oldToken);
+            await old.NextAsync();
+            var stageFile = factory.Services.GetRequiredService<YamlCoreLotteryStageDocumentRepository>();
+            var resultsPath = factory.Services.GetRequiredService<YamlActivityResultsDocumentRepository>().StoragePath;
+
+            using var cancel = new CancellationTokenSource();
+            Task<HttpResponseMessage> rotate;
+            // Holding the draw history keeps the rotate request between storing the new StageId and projecting it.
+            await using (await factory.Services.GetRequiredService<IStorageGateProvider>().AcquireAsync(default, resultsPath))
+            {
+                rotate = admin.PostAsync("/api/core-lottery/stage/rotate", null, cancel.Token);
+                while ((await stageFile.ReadAsync()).Stage!.StageId == stageId) await Task.Delay(20).WaitAsync(Wait);
+                cancel.Cancel();
+                Assert.IsNull(await old.NextAsync(), "the old overlay is told its stage is gone");
+            }
+            await Assert.ThrowsAsync<OperationCanceledException>(() => rotate);
+
+            using var oldObs = TokenClient(factory, oldToken);
+            Assert.AreEqual(System.Net.HttpStatusCode.NotFound, (await oldObs.GetAsync($"/api/core-lottery/stage/{stageId}")).StatusCode);
         }
         finally
         {

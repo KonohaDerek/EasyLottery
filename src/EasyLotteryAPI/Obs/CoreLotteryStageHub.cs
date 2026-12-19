@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using EasyLotteryApi.Security;
 using EasyLotteryInfrastructure.Settings;
@@ -14,11 +15,13 @@ public sealed class CoreLotteryStageHub : Hub
     private static readonly TimeSpan MinimumRecheck = TimeSpan.FromMilliseconds(200);
     private readonly ObsSessionTokenService _tokens;
     private readonly CoreLotteryStageRepository _stages;
+    private readonly CoreLotteryStageSubscriptions _subscriptions;
 
-    public CoreLotteryStageHub(ObsSessionTokenService tokens, CoreLotteryStageRepository stages)
+    public CoreLotteryStageHub(ObsSessionTokenService tokens, CoreLotteryStageRepository stages, CoreLotteryStageSubscriptions subscriptions)
     {
         _tokens = tokens;
         _stages = stages;
+        _subscriptions = subscriptions;
     }
 
     public async Task JoinStage(Guid stageId, string sessionToken)
@@ -34,7 +37,16 @@ public sealed class CoreLotteryStageHub : Hub
             if (previous.Group != group) await Groups.RemoveFromGroupAsync(Context.ConnectionId, previous.Group);
         }
         await Groups.AddToGroupAsync(Context.ConnectionId, group);
-        Context.Items[MembershipKey] = new StageMembership(group, WatchToken(sessionToken));
+        var membership = new StageMembership(Context, group, principal.FindFirst(JwtRegisteredClaimNames.Jti)?.Value ?? "", WatchToken(sessionToken), _subscriptions);
+        Context.Items[MembershipKey] = membership;
+        // A revocation that landed after the first check swept the registry before this membership joined it.
+        if (_tokens.Validate(sessionToken) is null)
+        {
+            Context.Items.Remove(MembershipKey);
+            membership.Dispose();
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, group);
+            throw new HubException(InvalidTokenMessage);
+        }
         await Clients.Caller.SendAsync(StateChangedEvent, await _stages.FindAsync(stageId, Context.ConnectionAborted));
     }
 
@@ -45,8 +57,9 @@ public sealed class CoreLotteryStageHub : Hub
     }
 
     /// <summary>
-    /// Group pushes carry no token, so a credential that expires or is revoked must lose the connection, not just
-    /// future joins. Revocation is noticed within <see cref="RevalidationInterval"/>.
+    /// Group pushes carry no token, so an expired credential must lose the connection, not just future joins.
+    /// Revocation removes the connection at once through <see cref="CoreLotteryStageSubscriptions"/>; this periodic
+    /// check is the backstop.
     /// </summary>
     private CancellationTokenSource WatchToken(string sessionToken)
     {
@@ -75,14 +88,49 @@ public sealed class CoreLotteryStageHub : Hub
         return watch;
     }
 
-    private sealed class StageMembership(string group, CancellationTokenSource expiry) : IDisposable
+    internal sealed class StageMembership : IDisposable
     {
-        public string Group { get; } = group;
+        private readonly CancellationTokenSource _expiry;
+        private readonly CoreLotteryStageSubscriptions _subscriptions;
+
+        public StageMembership(HubCallerContext context, string group, string tokenId, CancellationTokenSource expiry, CoreLotteryStageSubscriptions subscriptions)
+        {
+            Context = context;
+            Group = group;
+            TokenId = tokenId;
+            _expiry = expiry;
+            _subscriptions = subscriptions;
+            subscriptions.Add(this);
+        }
+
+        public HubCallerContext Context { get; }
+        public string Group { get; }
+        public string TokenId { get; }
 
         public void Dispose()
         {
-            expiry.Cancel();
-            expiry.Dispose();
+            _subscriptions.Remove(this);
+            _expiry.Cancel();
+            _expiry.Dispose();
+        }
+    }
+}
+
+/// <summary>Stage connections by the token id they joined with, so revoking a token stops its pushes before the revoke returns.</summary>
+public sealed class CoreLotteryStageSubscriptions(IHubContext<CoreLotteryStageHub> hub)
+{
+    private readonly ConcurrentDictionary<CoreLotteryStageHub.StageMembership, byte> _memberships = new();
+
+    internal void Add(CoreLotteryStageHub.StageMembership membership) => _memberships.TryAdd(membership, 0);
+
+    internal void Remove(CoreLotteryStageHub.StageMembership membership) => _memberships.TryRemove(membership, out _);
+
+    public async Task RevokeAsync(string tokenId)
+    {
+        foreach (var membership in _memberships.Keys.Where(membership => membership.TokenId == tokenId))
+        {
+            await hub.Groups.RemoveFromGroupAsync(membership.Context.ConnectionId, membership.Group);
+            membership.Context.Abort();
         }
     }
 }

@@ -1,3 +1,4 @@
+using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
 
 namespace EasyLotteryApi.Security.Endpoints;
@@ -36,11 +37,11 @@ internal static class ObsSessionEndpoints
             return Results.Ok(new SessionTokenResponse(issued.Token, issued.ExpiresAtUtc));
         }).RequireRateLimiting("sensitive");
 
-        app.MapDelete("/api/session", (HttpContext context, ObsSessionAccess access, ObsSessionTokenService tokens) =>
+        app.MapDelete("/api/session", async (HttpContext context, ObsSessionAccess access, ObsSessionTokenService tokens, CoreLotteryStageSubscriptions stageSubscriptions) =>
         {
             var token = context.Request.Headers[ObsSessionTokenService.HeaderName].ToString();
             if (string.IsNullOrWhiteSpace(token)) return Results.Unauthorized();
-            tokens.Revoke(token);
+            if (tokens.Revoke(token) is { } tokenId) await stageSubscriptions.RevokeAsync(tokenId);
             return Results.NoContent();
         });
 

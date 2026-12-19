@@ -101,11 +101,13 @@ public sealed class ObsSessionTokenService
             && principal.FindAll("scope").Any(claim => claim.Value == requiredScope.ToValue());
     }
 
-    public void Revoke(string token)
+    /// <returns>The revoked token id; null when the token was already invalid.</returns>
+    public string? Revoke(string token)
     {
         var tokenId = Validate(token)?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-        if (tokenId is null) return;
+        if (tokenId is null) return null;
         lock (_revocationLock) _revokedTokenIds.Add(tokenId);
+        return tokenId;
     }
 
     private SessionToken Issue(string tokenUse, TimeSpan lifetime, IEnumerable<Claim> additionalClaims)

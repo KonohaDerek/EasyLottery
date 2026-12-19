@@ -93,6 +93,7 @@ builder.Services.AddSingleton<InteractionRoundService>();
 builder.Services.AddSingleton<EligibilitySnapshotService>();
 builder.Services.AddSingleton<InteractionStateBroadcaster>();
 builder.Services.AddSingleton<CoreLotteryStageBroadcaster>();
+builder.Services.AddSingleton<CoreLotteryStageSubscriptions>();
 builder.Services.AddSingleton<IPlatformConnector, YouTubeChatConnector>();
 builder.Services.AddSingleton<IPlatformConnector, TwitchChatConnector>();
 builder.Services.AddSingleton<IPlatformConnector, DiscordChatConnector>();
