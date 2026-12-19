@@ -142,6 +142,8 @@ public static class CoreLotteryStageGroups
 
 public sealed class CoreLotteryStageBroadcaster(IHubContext<CoreLotteryStageHub> hub, ILogger<CoreLotteryStageBroadcaster> logger)
 {
+    private static readonly TimeSpan RemovalTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// For a stage update that follows a write already done elsewhere (a draw, an import): a stage failure must not turn
     /// that response into an unknown outcome, and overlays still derive results from the records on their next snapshot.
@@ -162,8 +164,21 @@ public sealed class CoreLotteryStageBroadcaster(IHubContext<CoreLotteryStageHub>
         hub.Clients.Group(CoreLotteryStageGroups.For(snapshot.StageId))
             .SendAsync(CoreLotteryStageHub.StateChangedEvent, snapshot, cancellationToken);
 
-    /// <summary>Tells overlays still joined to a rotated-away stage that it no longer exists.</summary>
-    public Task PublishRemovedAsync(Guid stageId, CancellationToken cancellationToken = default) =>
-        hub.Clients.Group(CoreLotteryStageGroups.For(stageId))
-            .SendAsync(CoreLotteryStageHub.StateChangedEvent, null, cancellationToken);
+    /// <summary>
+    /// Tells overlays still joined to a rotated-away stage that it no longer exists. The rotation is already stored, so
+    /// this is not tied to the admin request, and a failed or slow send is logged rather than failing the rotation.
+    /// </summary>
+    public async Task TryPublishRemovedAsync(Guid stageId)
+    {
+        using var timeout = new CancellationTokenSource(RemovalTimeout);
+        try
+        {
+            await hub.Clients.Group(CoreLotteryStageGroups.For(stageId))
+                .SendAsync(CoreLotteryStageHub.StateChangedEvent, null, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "OBS 舞台已輪替，但通知舊連線失敗。");
+        }
+    }
 }

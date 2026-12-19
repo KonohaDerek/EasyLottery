@@ -6,12 +6,13 @@ using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
 using EasyLotteryApplication.Settings;
 using EasyLotteryInfrastructure.Settings;
-using EasyLotteryInfrastructure.Storage;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using static EasyLotteryApiTests.CoreLotteryStageApiTests;
 
 namespace EasyLotteryApiTests;
@@ -152,7 +153,7 @@ public sealed class CoreLotteryStageHubTests
             await using var revoked = await JoinAsync(factory, stageId, revocable);
             await revoked.NextAsync();
             using var owner = TokenClient(factory, revocable);
-            Assert.AreEqual(System.Net.HttpStatusCode.NoContent, (await owner.DeleteAsync("/api/session")).StatusCode);
+            Assert.AreEqual(HttpStatusCode.NoContent, (await owner.DeleteAsync("/api/session")).StatusCode);
             await admin.PostAsJsonAsync("/api/core-lottery/stage/countdown", new { seconds = 5 });
             Assert.IsNotNull(await rejoined.NextAsync(), "the update is broadcast to connections that still hold a valid token");
             Assert.IsFalse(await revoked.HasMoreAsync(TimeSpan.FromMilliseconds(500)), "a revoked token must not receive the next update");
@@ -171,29 +172,47 @@ public sealed class CoreLotteryStageHubTests
         var directory = CreateTestDirectory();
         try
         {
-            await using var factory = CreateFactory(directory);
+            await using var factory = CreateFactoryWithHeldRemoval(directory, out var removal);
             using var admin = AdminClient(factory);
             var stageId = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid();
             var oldToken = ReadToken(factory, stageId);
             await using var old = await JoinAsync(factory, stageId, oldToken);
             await old.NextAsync();
-            var stageFile = factory.Services.GetRequiredService<YamlCoreLotteryStageDocumentRepository>();
-            var resultsPath = factory.Services.GetRequiredService<YamlActivityResultsDocumentRepository>().StoragePath;
 
             using var cancel = new CancellationTokenSource();
-            Task<HttpResponseMessage> rotate;
-            // Holding the draw history keeps the rotate request between storing the new StageId and projecting it.
-            await using (await factory.Services.GetRequiredService<IStorageGateProvider>().AcquireAsync(default, resultsPath))
-            {
-                rotate = admin.PostAsync("/api/core-lottery/stage/rotate", null, cancel.Token);
-                while ((await stageFile.ReadAsync()).Stage!.StageId == stageId) await Task.Delay(20).WaitAsync(Wait);
-                cancel.Cancel();
-                Assert.IsNull(await old.NextAsync(), "the old overlay is told its stage is gone");
-            }
-            await Assert.ThrowsAsync<OperationCanceledException>(() => rotate);
+            var rotate = admin.PostAsync("/api/core-lottery/stage/rotate", null, cancel.Token);
+            if (await Task.WhenAny(removal.Reached.Task, rotate).WaitAsync(Wait) == rotate)
+                Assert.Fail($"rotate ended before telling old overlays: {(rotate.IsCompletedSuccessfully ? rotate.Result.StatusCode : rotate.Exception?.GetBaseException().Message)}");
+            // The admin request is gone before the send to old overlays goes out.
+            cancel.Cancel();
+            removal.Release.SetResult();
 
+            Assert.IsNull(await old.NextAsync(), "the old overlay is told its stage is gone");
+            await Assert.ThrowsAsync<OperationCanceledException>(() => rotate);
             using var oldObs = TokenClient(factory, oldToken);
-            Assert.AreEqual(System.Net.HttpStatusCode.NotFound, (await oldObs.GetAsync($"/api/core-lottery/stage/{stageId}")).StatusCode);
+            Assert.AreEqual(HttpStatusCode.NotFound, (await oldObs.GetAsync($"/api/core-lottery/stage/{stageId}")).StatusCode);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [TestMethod]
+    public async Task Rotate_ReturnsTheNewStageWhenTellingOldOverlaysFails()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactoryWithHeldRemoval(directory, out var removal);
+            removal.Fail = true;
+            using var admin = AdminClient(factory);
+            var stageId = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid();
+
+            var rotated = (await ReadJsonAsync(await admin.PostAsync("/api/core-lottery/stage/rotate", null))).GetProperty("stageId").GetGuid();
+
+            Assert.AreNotEqual(stageId, rotated);
+            Assert.AreEqual(rotated, (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("stageId").GetGuid());
         }
         finally
         {
@@ -290,6 +309,34 @@ public sealed class CoreLotteryStageHubTests
         if (rotatedAwayStageId is not { } oldStageId) return;
         using var oldObs = TokenClient(factory, ReadToken(factory, oldStageId));
         Assert.AreEqual(HttpStatusCode.NotFound, (await oldObs.GetAsync($"/api/core-lottery/stage/{oldStageId}")).StatusCode);
+    }
+
+    private static WebApplicationFactory<Program> CreateFactoryWithHeldRemoval(string directory, out HeldRemovalLifetimeManager removal)
+    {
+        var factory = CreateFactory(directory).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<HubLifetimeManager<CoreLotteryStageHub>, HeldRemovalLifetimeManager>()));
+        removal = (HeldRemovalLifetimeManager)factory.Services.GetRequiredService<HubLifetimeManager<CoreLotteryStageHub>>();
+        return factory;
+    }
+
+    /// <summary>Holds, or fails, the group send that tells overlays their stage was rotated away.</summary>
+    private sealed class HeldRemovalLifetimeManager(ILogger<DefaultHubLifetimeManager<CoreLotteryStageHub>> logger)
+        : DefaultHubLifetimeManager<CoreLotteryStageHub>(logger)
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Fail { get; set; }
+
+        public override async Task SendGroupAsync(string groupName, string methodName, object?[] args, CancellationToken cancellationToken = default)
+        {
+            if (args is [null])
+            {
+                if (Fail) throw new InvalidOperationException("synthetic hub failure");
+                Reached.TrySetResult();
+                await Release.Task;
+            }
+            await base.SendGroupAsync(groupName, methodName, args, cancellationToken);
+        }
     }
 
     private static string ReadToken(WebApplicationFactory<Program> factory, Guid stageId) =>
