@@ -6,6 +6,8 @@ namespace EasyLotteryApi.Obs.Endpoints;
 
 internal static class CoreLotteryStageEndpoints
 {
+    private static readonly TimeSpan RemovalTimeout = TimeSpan.FromSeconds(5);
+
     public static void MapCoreLotteryStageEndpoints(this WebApplication app)
     {
         app.MapGet("/api/core-lottery/stage", async (HttpContext context, CoreLotteryStageRepository stages, ObsSessionAccess access) =>
@@ -61,8 +63,12 @@ internal static class CoreLotteryStageEndpoints
         {
             var denied = ObsSessionAccess.DeniedResult(access.RequireAdmin(context.Request));
             if (denied is not null) return denied;
-            var (previousStageId, current) = await stages.RotateAsync(context.RequestAborted);
-            await broadcaster.PublishRemovedAsync(previousStageId, context.RequestAborted);
+            var current = await stages.RotateAsync(async previousStageId =>
+            {
+                // Not tied to RequestAborted: once the rotation is stored, old overlays must hear of it even if the admin page left.
+                using var removal = new CancellationTokenSource(RemovalTimeout);
+                await broadcaster.PublishRemovedAsync(previousStageId, removal.Token);
+            }, context.RequestAborted);
             return await PublishAsync(broadcaster, current);
         }).RequireRateLimiting("sensitive");
 

@@ -40,10 +40,10 @@ public sealed class CoreLotteryStage
         return true;
     }
 
-    public void StartCountdown(int seconds, DateTimeOffset now)
+    public bool StartCountdown(int seconds, DateTimeOffset now)
     {
         CountdownEndsAtUtc = now.AddSeconds(seconds);
-        Touch(now);
+        return Touch(now);
     }
 
     public bool CancelCountdown(DateTimeOffset now)
@@ -55,29 +55,38 @@ public sealed class CoreLotteryStage
     }
 
     /// <summary>A newly saved draw ends any countdown; the result itself comes from the draw record.</summary>
-    public void RecordReveal(DateTimeOffset now)
+    /// <returns>
+    /// False for a draw from an earlier round: a new round or rotation committed between saving the draw and this
+    /// update, and the draw is not part of what overlays now show.
+    /// </returns>
+    public bool RecordReveal(DateTimeOffset drawnAtUtc, DateTimeOffset now)
     {
+        if (drawnAtUtc < RoundStartedAtUtc) return false;
         CountdownEndsAtUtc = null;
-        Touch(now);
+        return Touch(now);
     }
 
-    public void StartNewRound(DateTimeOffset now)
+    /// <summary>Draw records were replaced outside the stage (import, restore), so overlays must re-read them.</summary>
+    public bool Refresh(DateTimeOffset now) => Touch(now);
+
+    public bool StartNewRound(DateTimeOffset now)
     {
         RoundStartedAtUtc = now;
         CountdownEndsAtUtc = null;
-        Touch(now);
+        return Touch(now);
     }
 
-    public void Rotate(DateTimeOffset now)
+    public bool Rotate(DateTimeOffset now)
     {
         StageId = Guid.NewGuid();
-        StartNewRound(now);
+        return StartNewRound(now);
     }
 
-    private void Touch(DateTimeOffset now)
+    private bool Touch(DateTimeOffset now)
     {
         Revision++;
         UpdatedAtUtc = now;
+        return true;
     }
 }
 

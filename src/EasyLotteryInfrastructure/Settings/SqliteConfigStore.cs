@@ -71,6 +71,20 @@ public sealed class SqliteConfigStore(
         return result;
     }
 
+    /// <summary>Commits without rewriting the document when the update reports no change.</summary>
+    public async Task<TResult> MutateSettingsIfChangedAsync<TResult>(
+        Func<EasyLotteryConfigDocument, (TResult Result, bool Changed)> update,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        var document = await ReadDocumentAsync(connection, transaction, cancellationToken);
+        var (result, changed) = update(document);
+        if (changed) await WriteDocumentAsync(connection, transaction, document, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
     private static async Task<EasyLotteryConfigDocument> ReadDocumentAsync(
         SqliteConnection connection,
         SqliteTransaction? transaction,

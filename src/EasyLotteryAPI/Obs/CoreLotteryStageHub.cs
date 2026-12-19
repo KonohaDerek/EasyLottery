@@ -92,8 +92,24 @@ public static class CoreLotteryStageGroups
     public static string For(Guid stageId) => $"core-lottery-stage:{stageId:N}";
 }
 
-public sealed class CoreLotteryStageBroadcaster(IHubContext<CoreLotteryStageHub> hub)
+public sealed class CoreLotteryStageBroadcaster(IHubContext<CoreLotteryStageHub> hub, ILogger<CoreLotteryStageBroadcaster> logger)
 {
+    /// <summary>
+    /// For a stage update that follows a write already done elsewhere (a draw, an import): a stage failure must not turn
+    /// that response into an unknown outcome, and overlays still derive results from the records on their next snapshot.
+    /// </summary>
+    public async Task TryPublishAsync(Func<Task<CoreLotteryStageSnapshot?>> update)
+    {
+        try
+        {
+            if (await update() is { } snapshot) await PublishAsync(snapshot);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "核心抽獎資料已保存，但 OBS 舞台更新失敗。");
+        }
+    }
+
     public Task PublishAsync(CoreLotteryStageSnapshot snapshot, CancellationToken cancellationToken = default) =>
         hub.Clients.Group(CoreLotteryStageGroups.For(snapshot.StageId))
             .SendAsync(CoreLotteryStageHub.StateChangedEvent, snapshot, cancellationToken);

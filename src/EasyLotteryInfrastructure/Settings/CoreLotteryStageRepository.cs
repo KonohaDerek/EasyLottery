@@ -35,7 +35,7 @@ public sealed class CoreLotteryStageRepository(
     {
         var state = await LoadAsync(cancellationToken);
         return state.Stage is null
-            ? await MutateAndProjectAsync((_, _) => { }, cancellationToken)
+            ? await MutateAndProjectAsync((_, _) => false, cancellationToken)
             : await ProjectAsync(state.Stage, state.Records, cancellationToken);
     }
 
@@ -48,15 +48,9 @@ public sealed class CoreLotteryStageRepository(
             : null;
     }
 
-    /// <summary>Repeated syncs of unchanged values skip the write, so they do not rotate backups or rewrite the SQLite document.</summary>
-    public async Task<CoreLotteryStageSnapshot> UpdateDisplayAsync(
-        int participantCount, int entryCount, string currentPrize, CancellationToken cancellationToken = default)
-    {
-        var state = await LoadAsync(cancellationToken);
-        if (state.Stage is { } stage && stage.ParticipantCount == participantCount && stage.EntryCount == entryCount && stage.CurrentPrize == currentPrize)
-            return await ProjectAsync(stage, state.Records, cancellationToken);
-        return await MutateAndProjectAsync((stage, now) => stage.UpdateDisplay(participantCount, entryCount, currentPrize, now), cancellationToken);
-    }
+    public Task<CoreLotteryStageSnapshot> UpdateDisplayAsync(
+        int participantCount, int entryCount, string currentPrize, CancellationToken cancellationToken = default) =>
+        MutateAndProjectAsync((stage, now) => stage.UpdateDisplay(participantCount, entryCount, currentPrize, now), cancellationToken);
 
     public Task<CoreLotteryStageSnapshot> StartCountdownAsync(int seconds, CancellationToken cancellationToken = default) =>
         MutateAndProjectAsync((stage, now) => stage.StartCountdown(seconds, now), cancellationToken);
@@ -67,25 +61,40 @@ public sealed class CoreLotteryStageRepository(
     public Task<CoreLotteryStageSnapshot> StartNewRoundAsync(CancellationToken cancellationToken = default) =>
         MutateAndProjectAsync((stage, now) => stage.StartNewRound(now), cancellationToken);
 
-    public async Task<(Guid PreviousStageId, CoreLotteryStageSnapshot Current)> RotateAsync(CancellationToken cancellationToken = default)
+    /// <param name="onRotated">
+    /// Runs with the previous StageId as soon as the rotation is stored, before the new stage is projected, so the
+    /// old overlays are told even when projecting fails or is cancelled.
+    /// </param>
+    public async Task<CoreLotteryStageSnapshot> RotateAsync(Func<Guid, Task> onRotated, CancellationToken cancellationToken = default)
     {
         var previousStageId = Guid.Empty;
-        var current = await MutateAndProjectAsync((stage, now) =>
+        var state = await MutateAsync((stage, now) =>
         {
             previousStageId = stage.StageId;
-            stage.Rotate(now);
-        }, cancellationToken);
-        return (previousStageId, current);
+            return stage.Rotate(now);
+        }, createIfMissing: true, cancellationToken);
+        await onRotated(previousStageId);
+        return await ProjectAsync(state.Stage!, state.Records, cancellationToken);
     }
 
-    /// <summary>Called after a draw record is newly saved; does nothing when no overlay stage was ever created.</summary>
-    public async Task<CoreLotteryStageSnapshot?> RecordRevealAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Called after a draw record is newly saved. Null, and nothing written, when no overlay stage was ever created or
+    /// the draw belongs to a round that ended before this update.
+    /// </summary>
+    public Task<CoreLotteryStageSnapshot?> RecordRevealAsync(DateTimeOffset drawnAtUtc, CancellationToken cancellationToken = default) =>
+        MutateExistingAsync((stage, now) => stage.RecordReveal(drawnAtUtc, now), cancellationToken);
+
+    /// <summary>Called after draw records were replaced wholesale; null when no overlay stage was ever created.</summary>
+    public Task<CoreLotteryStageSnapshot?> RefreshAsync(CancellationToken cancellationToken = default) =>
+        MutateExistingAsync((stage, now) => stage.Refresh(now), cancellationToken);
+
+    private async Task<CoreLotteryStageSnapshot?> MutateExistingAsync(Func<CoreLotteryStage, DateTimeOffset, bool> change, CancellationToken cancellationToken)
     {
-        var state = await MutateAsync((stage, now) => stage.RecordReveal(now), createIfMissing: false, cancellationToken);
-        return state.Stage is null ? null : await ProjectAsync(state.Stage, state.Records, cancellationToken);
+        var state = await MutateAsync(change, createIfMissing: false, cancellationToken);
+        return state.Changed ? await ProjectAsync(state.Stage!, state.Records, cancellationToken) : null;
     }
 
-    private async Task<CoreLotteryStageSnapshot> MutateAndProjectAsync(Action<CoreLotteryStage, DateTimeOffset> change, CancellationToken cancellationToken)
+    private async Task<CoreLotteryStageSnapshot> MutateAndProjectAsync(Func<CoreLotteryStage, DateTimeOffset, bool> change, CancellationToken cancellationToken)
     {
         var state = await MutateAsync(change, createIfMissing: true, cancellationToken);
         return await ProjectAsync(state.Stage!, state.Records, cancellationToken);
@@ -123,27 +132,32 @@ public sealed class CoreLotteryStageRepository(
         return new StageState(document.CoreLotteryStage, document.CoreLotteryDrawRecords ?? []);
     }
 
-    private Task<StageState> MutateAsync(Action<CoreLotteryStage, DateTimeOffset> change, bool createIfMissing, CancellationToken cancellationToken)
+    /// <param name="change">Returns false when it left the stage as it was; with no stage created, nothing is written.</param>
+    private Task<StageState> MutateAsync(Func<CoreLotteryStage, DateTimeOffset, bool> change, bool createIfMissing, CancellationToken cancellationToken)
     {
-        CoreLotteryStage? Apply(CoreLotteryStage? current, Action<CoreLotteryStage> store)
+        (CoreLotteryStage? Stage, bool Changed) Apply(CoreLotteryStage? current, Action<CoreLotteryStage> store)
         {
             var now = timeProvider.GetUtcNow();
-            if (current is null)
-            {
-                if (!createIfMissing) return null;
-                current = CoreLotteryStage.Create(now);
-                store(current);
-            }
+            if (current is not null) return (current, change(current, now));
+            if (!createIfMissing) return (null, false);
+            current = CoreLotteryStage.Create(now);
+            store(current);
             change(current, now);
-            return current;
+            return (current, true);
         }
 
         return UsesSqlite
-            ? sqliteStore.MutateSettingsAsync(document => new StageState(
-                Apply(document.CoreLotteryStage, stage => document.CoreLotteryStage = stage),
-                document.CoreLotteryDrawRecords ?? []), cancellationToken)
-            : yamlStage.MutateAsync(document => new StageState(Apply(document.Stage, stage => document.Stage = stage), null), cancellationToken);
+            ? sqliteStore.MutateSettingsIfChangedAsync(document =>
+            {
+                var (stage, changed) = Apply(document.CoreLotteryStage, stage => document.CoreLotteryStage = stage);
+                return (new StageState(stage, document.CoreLotteryDrawRecords ?? [], changed), changed);
+            }, cancellationToken)
+            : yamlStage.MutateIfChangedAsync(document =>
+            {
+                var (stage, changed) = Apply(document.Stage, stage => document.Stage = stage);
+                return (new StageState(stage, null, changed), changed);
+            }, cancellationToken);
     }
 
-    private sealed record StageState(CoreLotteryStage? Stage, IReadOnlyList<CoreLotteryDrawRecord>? Records);
+    private sealed record StageState(CoreLotteryStage? Stage, IReadOnlyList<CoreLotteryDrawRecord>? Records, bool Changed = false);
 }

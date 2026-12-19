@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using EasyLotteryApi.Security;
+using EasyLotteryDomain.Models.Config;
+using EasyLotteryInfrastructure.Settings;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -252,6 +254,131 @@ public sealed class CoreLotteryStageApiTests
             DeleteDirectory(directory);
         }
     }
+
+    [TestMethod]
+    [DataRow("yaml", "new-round")]
+    [DataRow("yaml", "rotate")]
+    [DataRow("sqlite", "new-round")]
+    [DataRow("sqlite", "rotate")]
+    public async Task Stage_RevealOfADrawFromAnEndedRoundLeavesTheNextRoundUntouched(string provider, string roundChange)
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory, provider);
+            using var admin = AdminClient(factory);
+            await admin.GetAsync("/api/core-lottery/stage");
+
+            // The draw endpoint saves the record, then updates the stage; another admin action lands in between.
+            var saved = await factory.Services.GetRequiredService<CoreLotteryDrawHistoryRepository>()
+                .SaveAsync(Guid.NewGuid(), "ticket-winner", SingleEntryRules(), [SingleEntrant()]);
+            await admin.PostAsync($"/api/core-lottery/stage/{roundChange}", null);
+            var countdown = await ReadJsonAsync(await admin.PostAsJsonAsync("/api/core-lottery/stage/countdown", new { seconds = 30 }));
+            var stale = await factory.Services.GetRequiredService<CoreLotteryStageRepository>().RecordRevealAsync(saved.Record.DrawnAtUtc);
+
+            Assert.IsNull(stale, "a reveal from the ended round must not produce a snapshot to broadcast");
+            var after = await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"));
+            Assert.AreEqual(countdown.GetProperty("revision").GetInt64(), after.GetProperty("revision").GetInt64());
+            Assert.AreEqual(countdown.GetProperty("countdownEndsAtUtc").GetString(), after.GetProperty("countdownEndsAtUtc").GetString());
+            Assert.AreEqual(0, after.GetProperty("reveals").GetArrayLength());
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stage_WritesNothingWhenAMutationChangesNothing()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory);
+            using var admin = AdminClient(factory);
+            var stagePath = factory.Services.GetRequiredService<YamlCoreLotteryStageDocumentRepository>().StoragePath;
+            string[] StageFiles() => Directory.GetFiles(directory, Path.GetFileName(stagePath) + "*").Order().ToArray();
+            var beforeDraw = File.ReadAllText(stagePath);
+            var filesBeforeDraw = StageFiles();
+            var resultsBackupsBefore = Directory.GetFiles(directory, "activity-results.yaml.bak.*").Length;
+
+            Assert.AreEqual(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/lottery-draw-records", DrawRequest(Guid.NewGuid(), "無舞台得獎者", "無舞台獎"))).StatusCode);
+            CollectionAssert.AreEqual(filesBeforeDraw, StageFiles(), "a draw with no stage must not write or back up the stage file");
+            Assert.AreEqual(beforeDraw, File.ReadAllText(stagePath));
+            Assert.AreEqual(resultsBackupsBefore + 1, Directory.GetFiles(directory, "activity-results.yaml.bak.*").Length, "only the draw record is written");
+
+            var created = await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"));
+            var filesAfterCreate = StageFiles();
+            var cancelled = await ReadJsonAsync(await admin.DeleteAsync("/api/core-lottery/stage/countdown"));
+            Assert.AreEqual(created.GetProperty("revision").GetInt64(), cancelled.GetProperty("revision").GetInt64());
+            CollectionAssert.AreEqual(filesAfterCreate, StageFiles(), "cancelling a countdown that is not running must not write");
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stage_RevealsAtMostTheTenNewestDrawsNewestFirst()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory);
+            using var admin = AdminClient(factory);
+            await admin.GetAsync("/api/core-lottery/stage");
+            var drawIds = Enumerable.Range(1, CoreLotteryStageRepository.MaxReveals + 1).Select(_ => Guid.NewGuid()).ToArray();
+            foreach (var (drawId, index) in drawIds.Select((drawId, index) => (drawId, index)))
+                Assert.AreEqual(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/lottery-draw-records", DrawRequest(drawId, $"得獎者 {index}", "合成獎"))).StatusCode);
+
+            var reveals = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("reveals").EnumerateArray().ToArray();
+            CollectionAssert.AreEqual(drawIds.Reverse().Take(CoreLotteryStageRepository.MaxReveals).ToArray(),
+                reveals.Select(reveal => reveal.GetProperty("drawId").GetGuid()).ToArray());
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stage_SqliteYamlImportMovesTheRevisionSoOverlaysReloadReplacedRecords()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            await using var factory = CreateFactory(directory, "sqlite");
+            using var admin = AdminClient(factory);
+            var before = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("revision").GetInt64();
+
+            Assert.AreEqual(HttpStatusCode.OK, (await admin.PostAsync("/api/storage/import-yaml", null)).StatusCode);
+
+            var after = (await ReadJsonAsync(await admin.GetAsync("/api/core-lottery/stage"))).GetProperty("revision").GetInt64();
+            Assert.IsTrue(after > before, $"revision {after} after import, {before} before");
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    private static CoreLotteryDrawRuleSnapshot SingleEntryRules() => new()
+    {
+        AlgorithmVersion = "secure-random-index-v1",
+        EligibilityPolicyVersion = "not-previously-won-v1",
+        GroupWinnerPolicyVersion = "exclude-lottery-group-after-win-v1",
+        EligibleEntryCount = 1,
+        PrizeSelectionPolicyVersion = "first-remaining-prize-v1",
+        PrizeQueue = ["舊輪獎"]
+    };
+
+    private static CoreLotteryDrawParticipantSnapshot SingleEntrant() => new()
+    {
+        ParticipantId = "ticket-winner",
+        LotteryGroupId = "group-winner",
+        DisplayName = "舊輪得獎者"
+    };
 
     private static async Task<List<HttpResponseMessage>> SendWritesAsync(HttpClient client, Guid stageId) =>
     [

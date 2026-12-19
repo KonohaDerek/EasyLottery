@@ -51,6 +51,16 @@ public abstract class YamlDocumentRepositoryBase<T> where T : class, IYamlVersio
         return result;
     }
 
+    /// <summary>Skips the write, and so the backup rotation, when the mutation reports no change.</summary>
+    public async Task<TResult> MutateIfChangedAsync<TResult>(Func<T, (TResult Result, bool Changed)> mutation, CancellationToken cancellationToken = default)
+    {
+        await using var gate = await _storageGates.AcquireAsync(cancellationToken, StoragePath);
+        var document = await ReadUnsafeAsync(cancellationToken);
+        var (result, changed) = mutation(document);
+        if (changed) await SaveUnsafeAsync(document, cancellationToken);
+        return result;
+    }
+
     internal async Task<T> ReadUnsafeAsync(CancellationToken cancellationToken = default)
     {
         if (!File.Exists(StoragePath)) return new T();

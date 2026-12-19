@@ -1,6 +1,7 @@
 using EasyLotteryDomain.Services;
 using EasyLotteryInfrastructure.Settings;
 using EasyLotteryInfrastructure.Storage;
+using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
 using Microsoft.Extensions.Options;
 
@@ -15,6 +16,8 @@ internal static class StorageEndpoints
             IOptions<StorageProviderOptions> options,
             SettingsFileStore yamlStore,
             IEasyLotteryConfigStore targetStore,
+            CoreLotteryStageRepository stages,
+            CoreLotteryStageBroadcaster broadcaster,
             ObsSessionAccess access) =>
         {
             var denied = ObsSessionAccess.DeniedResult(access.RequireAdmin(context.Request));
@@ -24,6 +27,7 @@ internal static class StorageEndpoints
 
             var document = await yamlStore.ReadAsync(context.RequestAborted);
             await targetStore.SaveAsync(document, context.RequestAborted);
+            await broadcaster.TryPublishAsync(() => stages.RefreshAsync());
             return Results.Ok(new
             {
                 imported = true,
