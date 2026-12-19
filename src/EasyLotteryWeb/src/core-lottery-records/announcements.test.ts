@@ -6,6 +6,8 @@ import {
   canReconcile,
   canSend,
   chatAnnouncementStatusLabels,
+  createRequestGuard,
+  sendConflictLabel,
   templateErrorLabel,
   upsertAttempt,
   type ChatAnnouncementAttempt,
@@ -20,7 +22,7 @@ function attempt(overrides: Partial<ChatAnnouncementAttempt> = {}): ChatAnnounce
   return {
     attemptId: "a1", drawId, idempotencyKey: `${drawId}:Mock:mock-room:0123456789abcdef`, platform: "Mock",
     destinationId: "mock-room", templateVersion: "0123456789abcdef", text: "恭喜 合成觀眾", status: "succeeded",
-    reasonCode: null, providerMessageId: "m1", createdAtUtc: "2026-12-20T10:00:00Z", updatedAtUtc: "2026-12-20T10:00:01Z",
+    reasonCode: null, reconcileReasonCode: null, providerMessageId: "m1", createdAtUtc: "2026-12-20T10:00:00Z", updatedAtUtc: "2026-12-20T10:00:01Z",
     ...overrides
   };
 }
@@ -62,6 +64,11 @@ describe("canSend", () => {
     expect(canSend({ input, previewed: { input, result: preview({ existingAttempt: pending }) }, isSending: false })).toBe(true);
   });
 
+  it("refuses resuming a pending attempt whose stored text differs from the preview", () => {
+    const pending = attempt({ status: "pending", providerMessageId: null, text: "恭喜 舊名字" });
+    expect(canSend({ input, previewed: { input, result: preview({ existingAttempt: pending }) }, isSending: false })).toBe(false);
+  });
+
   it("refuses while a send is in flight", () => {
     expect(canSend({ input, previewed: { input, result: preview() }, isSending: true })).toBe(false);
   });
@@ -86,6 +93,39 @@ describe("labels", () => {
   it("labels attempt reasons and passes through adapter codes", () => {
     expect(attemptReasonLabel("timeout")).toBe("送出逾時");
     expect(attemptReasonLabel("rate_limited")).toContain("rate_limited");
+  });
+
+  it("explains a pending text conflict and keeps unknown conflict codes visible", () => {
+    expect(sendConflictLabel("pending_text_mismatch")).toContain("內容與這次預覽不同");
+    expect(sendConflictLabel("other_conflict")).toContain("other_conflict");
+  });
+});
+
+describe("createRequestGuard", () => {
+  it("drops a delayed preview response that arrives after Cancel", async () => {
+    const guard = createRequestGuard();
+    let respond!: (value: ChatAnnouncementPreview) => void;
+    const delayed = new Promise<ChatAnnouncementPreview>(resolve => { respond = resolve; });
+    let shown: ChatAnnouncementPreview | null = preview();
+
+    const isCurrent = guard.begin();
+    const request = delayed.then(result => { if (isCurrent()) shown = result; });
+    guard.invalidate();
+    shown = null;
+    respond(preview({ text: "較晚的預覽" }));
+    await request;
+
+    expect(isCurrent()).toBe(false);
+    expect(shown).toBeNull();
+    expect(canSend({ input, previewed: shown ? { input, result: shown } : null, isSending: false })).toBe(false);
+  });
+
+  it("keeps only the newest request current", () => {
+    const guard = createRequestGuard();
+    const first = guard.begin();
+    const second = guard.begin();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
   });
 });
 

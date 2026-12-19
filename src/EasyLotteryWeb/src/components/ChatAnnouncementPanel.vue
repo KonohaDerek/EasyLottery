@@ -9,7 +9,9 @@ import {
   canSend,
   chatAnnouncementStatusLabels,
   chatAnnouncementVariableHints,
+  createRequestGuard,
   sameChatAnnouncementInput,
+  sendConflictLabel,
   templateErrorLabel,
   upsertAttempt,
   type ChatAnnouncementAttempt,
@@ -37,6 +39,7 @@ const reconcilingId = ref<string | null>(null);
 const actionError = ref("");
 const statusMessage = ref("");
 let version = 0;
+const previewRequests = createRequestGuard();
 
 const selectedDestination = computed(() => destinations.value[selectedIndex.value] ?? null);
 const input = computed<ChatAnnouncementInput | null>(() => selectedDestination.value
@@ -52,7 +55,7 @@ function accessMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function errorDetails(error: unknown): { blockReason?: unknown; errors?: unknown } {
+function errorDetails(error: unknown): { blockReason?: unknown; conflictReason?: unknown; errors?: unknown } {
   return error instanceof ApiError && error.details && typeof error.details === "object" ? error.details as Record<string, unknown> : {};
 }
 
@@ -100,6 +103,7 @@ async function load() {
 async function requestPreview() {
   if (!input.value || isPreviewing.value) return;
   const current = version;
+  const isCurrent = previewRequests.begin();
   const requested = { ...input.value };
   isPreviewing.value = true;
   actionError.value = "";
@@ -108,15 +112,17 @@ async function requestPreview() {
     const response = await apiRequest<ChatAnnouncementPreview>(announcementsPath(props.drawId, "/preview"), {
       method: "POST", body: JSON.stringify(requested)
     });
-    if (current === version) previewed.value = { input: requested, result: response.data };
+    if (current === version && isCurrent()) previewed.value = { input: requested, result: response.data };
   } catch (error) {
-    if (current === version) actionError.value = accessMessage(error, "公告預覽暫時無法產生，請重試。");
+    if (current === version && isCurrent()) actionError.value = accessMessage(error, "公告預覽暫時無法產生，請重試。");
   } finally {
-    if (current === version) isPreviewing.value = false;
+    if (current === version && isCurrent()) isPreviewing.value = false;
   }
 }
 
 function cancelPreview() {
+  previewRequests.invalidate();
+  isPreviewing.value = false;
   previewed.value = null;
   actionError.value = "";
   statusMessage.value = "";
@@ -147,6 +153,8 @@ async function send() {
     if (error instanceof ApiError && error.status === 409 && typeof details.blockReason === "string") {
       patchPreview({ blockReason: details.blockReason as ChatAnnouncementPreview["blockReason"] });
       actionError.value = `無法送出：${blockReasonLabel(details.blockReason)}`;
+    } else if (error instanceof ApiError && error.status === 409 && typeof details.conflictReason === "string") {
+      actionError.value = sendConflictLabel(details.conflictReason);
     } else if (error instanceof ApiError && error.status === 400 && Array.isArray(details.errors)) {
       patchPreview({ errors: details.errors as ChatAnnouncementTemplateError[] });
       actionError.value = "公告內容未通過檢查，請修改後重新預覽。";
@@ -243,6 +251,9 @@ watch(() => props.drawId, () => { void load(); }, { immediate: true });
         <ul v-if="previewed.result.errors.length > 0" class="chat-announcement-errors" aria-label="模板錯誤">
           <li v-for="(error, index) in previewed.result.errors" :key="`${error.code}:${index}`">{{ templateErrorLabel(error) }}</li>
         </ul>
+        <p v-if="previewed.result.existingAttempt?.status === 'pending' && previewed.result.existingAttempt.text !== previewed.result.text" class="chat-announcement-block" data-testid="chat-announcement-pending-conflict">
+          {{ sendConflictLabel("pending_text_mismatch") }}
+        </p>
         <p v-if="previewed.result.existingAttempt && previewed.result.existingAttempt.status !== 'pending'" class="chat-announcement-existing" data-testid="chat-announcement-existing">
           這則公告已於 {{ formatDate(previewed.result.existingAttempt.createdAtUtc) }} 建立送出紀錄（{{ chatAnnouncementStatusLabels[previewed.result.existingAttempt.status] }}），不會重複送出。
         </p>
@@ -260,6 +271,7 @@ watch(() => props.drawId, () => { void load(); }, { immediate: true });
               <v-btn v-if="canReconcile(attempt)" size="small" variant="outlined" :loading="reconcilingId === attempt.attemptId" :disabled="reconcilingId !== null" @click="reconcile(attempt)">對帳</v-btn>
             </div>
             <div v-if="attempt.reasonCode" class="chat-announcement-hint">原因：{{ attemptReasonLabel(attempt.reasonCode) }}</div>
+            <div v-if="attempt.reconcileReasonCode" class="chat-announcement-hint">對帳：{{ attemptReasonLabel(attempt.reconcileReasonCode) }}</div>
             <div class="chat-announcement-attempt-text">{{ attempt.text }}</div>
           </li>
         </ul>

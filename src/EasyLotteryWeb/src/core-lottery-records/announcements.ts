@@ -37,6 +37,7 @@ export interface ChatAnnouncementAttempt {
   text: string;
   status: ChatAnnouncementStatus;
   reasonCode: string | null;
+  reconcileReasonCode: string | null;
   providerMessageId: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;
@@ -108,6 +109,10 @@ const attemptReasonLabels: Record<string, string> = {
   reconcile_unresolved: "對帳仍無法確認結果"
 };
 
+const sendConflictLabels: Record<string, string> = {
+  pending_text_mismatch: "這則公告已有一筆尚未送出的紀錄，但內容與這次預覽不同，因此沒有送出。請確認抽獎資料，或修改模板後重新預覽。"
+};
+
 export const chatAnnouncementVariableHints: Record<string, string> = {
   winner: "得獎者名稱",
   prize: "獎項名稱",
@@ -126,6 +131,10 @@ export function attemptReasonLabel(reasonCode: string): string {
   return attemptReasonLabels[reasonCode] ?? `平台回應：${reasonCode}`;
 }
 
+export function sendConflictLabel(reason: string): string {
+  return sendConflictLabels[reason] ?? `無法送出（${reason}）`;
+}
+
 export function canReconcile(attempt: ChatAnnouncementAttempt): boolean {
   return attempt.status === "sending" || attempt.status === "unknown";
 }
@@ -139,9 +148,25 @@ export function canSend(state: ChatAnnouncementSendState): boolean {
   if (isSending || !input || !previewed) return false;
   if (!sameChatAnnouncementInput(input, previewed.input)) return false;
   const { result } = previewed;
-  // A pending attempt never reached the adapter, so the server lets the next send claim it.
+  // A pending attempt never reached the adapter, so the server lets the next send claim it, but only with the
+  // exact text this preview shows.
   return result.errors.length === 0 && result.blockReason === null
-    && (result.existingAttempt === null || result.existingAttempt.status === "pending");
+    && (result.existingAttempt === null
+      || (result.existingAttempt.status === "pending" && result.existingAttempt.text === result.text));
+}
+
+/** Only the newest begin() stays current; invalidate() (Cancel) makes every outstanding request stale. */
+export function createRequestGuard(): { begin(): () => boolean; invalidate(): void } {
+  let latest = 0;
+  return {
+    begin() {
+      const ticket = ++latest;
+      return () => ticket === latest;
+    },
+    invalidate() {
+      latest += 1;
+    }
+  };
 }
 
 export function upsertAttempt(attempts: readonly ChatAnnouncementAttempt[], attempt: ChatAnnouncementAttempt): ChatAnnouncementAttempt[] {
