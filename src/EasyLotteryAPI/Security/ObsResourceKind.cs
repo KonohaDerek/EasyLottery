@@ -6,7 +6,8 @@ public enum ObsResourceKind
     PokeBox,
     Roulette,
     Overtime,
-    InteractionRound
+    InteractionRound,
+    CoreLottery
 }
 
 public enum ObsSessionScope
@@ -23,7 +24,8 @@ public static class ObsResourceKinds
         [ObsResourceKind.PokeBox] = "pokebox",
         [ObsResourceKind.Roulette] = "roulette",
         [ObsResourceKind.Overtime] = "overtime",
-        [ObsResourceKind.InteractionRound] = "interaction-round"
+        [ObsResourceKind.InteractionRound] = "interaction-round",
+        [ObsResourceKind.CoreLottery] = "core-lottery"
     };
 
     private static readonly IReadOnlyDictionary<string, ObsResourceKind> ByValue = Values
@@ -35,6 +37,11 @@ public static class ObsResourceKinds
         ObsResourceKind.Donate,
         ObsResourceKind.PokeBox,
         ObsResourceKind.Roulette
+    };
+    /// <summary>Overlays with no OBS-side actions; issuing a control scope for them is refused.</summary>
+    public static IReadOnlySet<ObsResourceKind> ReadOnly { get; } = new HashSet<ObsResourceKind>
+    {
+        ObsResourceKind.CoreLottery
     };
     public static IReadOnlySet<ObsResourceKind> SettingsWritable { get; } = new HashSet<ObsResourceKind>
     {

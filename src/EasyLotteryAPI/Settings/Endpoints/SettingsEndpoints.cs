@@ -5,6 +5,7 @@ using EasyLotteryApi.Security;
 using EasyLotteryApi.Settings;
 using EasyLotteryApplication.Settings;
 using EasyLotteryDomain.Services;
+using EasyLotteryInfrastructure.Settings;
 using Microsoft.AspNetCore.SignalR;
 
 namespace EasyLotteryApi.Settings.Endpoints;
@@ -83,13 +84,16 @@ internal static class SettingsEndpoints
             return ObsSessionAccess.DeniedResult(decision) ?? Results.Ok(settingsStore.ListBackups());
         }).RequireRateLimiting("sensitive");
 
-        app.MapPost("/api/settings/backups/{id}/restore", async (string id, HttpContext context, IEasyLotteryConfigRepository settingsStore, ObsSessionAccess sessionAccess) =>
+        app.MapPost("/api/settings/backups/{id}/restore", async (
+            string id, HttpContext context, IEasyLotteryConfigRepository settingsStore, CoreLotteryStageRepository stages,
+            CoreLotteryStageBroadcaster broadcaster, ObsSessionAccess sessionAccess) =>
         {
             var decision = sessionAccess.RequireAdmin(context.Request);
             if (decision != ApiAccessDecision.Allowed)
                 return decision == ApiAccessDecision.Unauthorized ? Results.Unauthorized() : Results.StatusCode(StatusCodes.Status403Forbidden);
 
             await settingsStore.RestoreBackupAsync(id, context.RequestAborted);
+            await broadcaster.TryPublishAsync(() => stages.RefreshAsync());
             return Results.NoContent();
         }).RequireRateLimiting("sensitive");
     }

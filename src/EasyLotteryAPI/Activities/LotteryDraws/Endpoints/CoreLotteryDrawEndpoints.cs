@@ -1,3 +1,4 @@
+using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
 using EasyLotteryDomain.Models.Config;
 using EasyLotteryInfrastructure.Settings;
@@ -111,6 +112,8 @@ internal static class CoreLotteryDrawEndpoints
             RecordCoreLotteryDrawRequest request,
             HttpContext context,
             CoreLotteryDrawHistoryRepository repository,
+            CoreLotteryStageRepository stages,
+            CoreLotteryStageBroadcaster broadcaster,
             ObsSessionAccess sessionAccess) =>
         {
             var denied = ObsSessionAccess.DeniedResult(sessionAccess.RequireAdmin(context.Request));
@@ -122,6 +125,7 @@ internal static class CoreLotteryDrawEndpoints
             {
                 var saved = await repository.SaveAsync(request.DrawId, request.WinnerParticipantId,
                     request.RuleSnapshot, request.Participants, request.PoolSnapshotVersion, context.RequestAborted);
+                if (saved.IsNew) await broadcaster.TryPublishAsync(() => stages.RecordRevealAsync(saved.Record.DrawnAtUtc));
                 return saved.IsNew
                     ? Results.Created($"/api/lottery-draw-records/{saved.Record.DrawId:D}", ToSummary(saved.Record))
                     : Results.Ok(ToSummary(saved.Record));

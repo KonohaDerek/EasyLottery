@@ -88,10 +88,12 @@ public sealed class ObsSessionTokenService
 
     public bool IsAdmin(string? token) => Validate(token)?.FindFirst("token_use")?.Value == AdminUse;
 
-    public bool CanAccessObs(string? token, ObsResourceKind resourceKind, string resourceId, ObsSessionScope requiredScope)
+    public bool CanAccessObs(string? token, ObsResourceKind resourceKind, string resourceId, ObsSessionScope requiredScope) =>
+        Validate(token) is { } principal && CanAccessObs(principal, resourceKind, resourceId, requiredScope);
+
+    /// <param name="principal">A principal already returned by <see cref="Validate"/>.</param>
+    public static bool CanAccessObs(ClaimsPrincipal principal, ObsResourceKind resourceKind, string resourceId, ObsSessionScope requiredScope)
     {
-        var principal = Validate(token);
-        if (principal is null) return false;
         if (principal.FindFirst("token_use")?.Value == AdminUse) return true;
         return principal.FindFirst("token_use")?.Value == ObsUse
             && principal.FindFirst("resource_kind")?.Value == resourceKind.ToValue()
@@ -99,11 +101,13 @@ public sealed class ObsSessionTokenService
             && principal.FindAll("scope").Any(claim => claim.Value == requiredScope.ToValue());
     }
 
-    public void Revoke(string token)
+    /// <returns>The revoked token id; null when the token was already invalid.</returns>
+    public string? Revoke(string token)
     {
         var tokenId = Validate(token)?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
-        if (tokenId is null) return;
+        if (tokenId is null) return null;
         lock (_revocationLock) _revokedTokenIds.Add(tokenId);
+        return tokenId;
     }
 
     private SessionToken Issue(string tokenUse, TimeSpan lifetime, IEnumerable<Claim> additionalClaims)

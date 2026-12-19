@@ -1,3 +1,4 @@
+using EasyLotteryApi.Obs;
 using EasyLotteryApi.Security;
 
 namespace EasyLotteryApi.Security.Endpoints;
@@ -29,16 +30,18 @@ internal static class ObsSessionEndpoints
 
             if (scopes.Count == 0)
                 return Results.BadRequest(new { error = "OBS scope 只能使用 read 或 control。" });
+            if (ObsResourceKinds.ReadOnly.Contains(kind) && scopes.Contains(ObsSessionScope.Control))
+                return Results.BadRequest(new { error = "此 OBS 資源只能簽發唯讀 scope。" });
 
             var issued = tokens.IssueObsToken(kind, request.ResourceId, scopes);
             return Results.Ok(new SessionTokenResponse(issued.Token, issued.ExpiresAtUtc));
         }).RequireRateLimiting("sensitive");
 
-        app.MapDelete("/api/session", (HttpContext context, ObsSessionAccess access, ObsSessionTokenService tokens) =>
+        app.MapDelete("/api/session", async (HttpContext context, ObsSessionAccess access, ObsSessionTokenService tokens, CoreLotteryStageSubscriptions stageSubscriptions) =>
         {
             var token = context.Request.Headers[ObsSessionTokenService.HeaderName].ToString();
             if (string.IsNullOrWhiteSpace(token)) return Results.Unauthorized();
-            tokens.Revoke(token);
+            if (tokens.Revoke(token) is { } tokenId) await stageSubscriptions.RevokeAsync(tokenId);
             return Results.NoContent();
         });
 
