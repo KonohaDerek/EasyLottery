@@ -18,18 +18,19 @@ OBS 投影 `CoreLotteryStageSnapshot` 是白名單：`stageId`、`revision`、`p
 
 ## 寫入
 
-- 所有舞台寫入走既有文件寫入：YAML 的 `MutateAsync`（storage gate）或 SQLite 的 `MutateSettingsAsync`（交易）。
-- 每次實際變更遞增 `Revision`。內容相同的顯示更新不遞增，屬冪等操作。
-- `POST /api/lottery-draw-records` 在 `IsNew` 時，保存成功後再寫一次舞台（`CoreLotteryStage.RecordReveal(now)`）：遞增 revision、清除倒數，然後廣播。同一 drawId 重送（冪等 200）不變更舞台。舞台寫入失敗只記 warning，不把已保存的抽獎回應變成未知結果。
+- 所有舞台寫入走既有文件寫入：YAML 的 `MutateIfChangedAsync`（storage gate）或 SQLite 的 `MutateSettingsIfChangedAsync`（交易）。
+- 每次實際變更遞增 `Revision`。沒有變更時（內容相同的顯示更新、沒有倒數時取消倒數、尚未建立舞台時保存抽獎）不遞增也不寫檔，YAML 不輪替備份，SQLite 不重寫文件。
+- `POST /api/lottery-draw-records` 在 `IsNew` 時，保存成功後再寫一次舞台（`CoreLotteryStage.RecordReveal(drawnAtUtc, now)`）：遞增 revision、清除倒數，然後廣播。這次寫入在同一個 gate 或交易內核對紀錄的 `DrawnAtUtc >= RoundStartedAtUtc`；若兩次寫入之間已有 new-round 或 rotate（rotate 也會重設本輪起點），紀錄屬於已結束的一輪，舞台不寫也不廣播，新一輪的倒數與 revision 不受影響。同一 drawId 重送（冪等 200）不變更舞台。舞台寫入失敗只記 warning，不把已保存的抽獎回應變成未知結果。
+- `import-yaml`（SQLite）與設定備份還原可能整份替換抽獎紀錄，完成後遞增既有舞台的 revision 並廣播，讓 overlay 重新取得結果；沒有舞台時不建立。
 - 兩次寫入不是原子操作。若程序在兩者之間中止，結果仍會出現在下一次 snapshot（由紀錄推導），只是 revision 沒有遞增、倒數沒有清除。用戶端因此套用 revision 大於或等於目前值的 snapshot，揭曉再以 drawId 去重。
-- `rotate` 產生新 `StageId`、開新一輪並清除倒數，然後推送 `null` 給舊 group，讓開著的舊 overlay 進入安全狀態。
+- `rotate` 產生新 `StageId`、開新一輪並清除倒數。提交後、投影新舞台前，先推送 `null` 給舊 group，讓開著的舊 overlay 進入安全狀態。這次推送使用 5 秒上限的獨立取消，不綁管理請求的 `RequestAborted`，管理頁中途關閉也不會漏送。
 
 ## 讀取與授權
 
 - `ObsResourceKind.CoreLottery`（`core-lottery`）。`POST /api/obs-sessions` 對此類型只接受 `read`，`control` 回 400。
 - 管理端點使用 `RequireAdmin`，OBS token 一律得到 403。
 - `GET /api/core-lottery/stage/{stageId}` 使用 `RequireObs(CoreLottery, stageId, Read)`；舞台不存在或 stageId 不符時回 404。
-- `CoreLotteryStageHub.JoinStage(stageId, token)`：驗證失敗丟出 `HubException`；成功則加入 group 並立即回送 snapshot（不符時回送 `null`）。依 token 的 `exp` 排程中止連線，所以過期 token 不會繼續收到推送，重連時會被拒絕。
+- `CoreLotteryStageHub.JoinStage(stageId, token)`：驗證失敗丟出 `HubException`；成功則加入 group 並立即回送 snapshot（不符時回送 `null`）。hub 依 token id 登記連線；`DELETE /api/session` 撤銷 token 時，在回應前把以該 token 加入的連線移出 group 並中止，撤銷後的下一筆更新不會送達。加入時在登記後再驗證一次 token，避免與撤銷交錯時漏掉。另依 token 的 `exp` 排程中止連線，並每 15 秒重新驗證作為備援，所以過期 token 不會繼續收到推送，重連時會被拒絕。
 - 管理 token 也能通過 `CanAccessObs`，這是既有行為，讓管理頁預覽可用。
 
 ## 前端（後續 ticket）
@@ -40,7 +41,8 @@ OBS 投影 `CoreLotteryStageSnapshot` 是白名單：`stageId`、`revision`、`p
 ## 測試策略
 
 - API（MSTest + WebApplicationFactory）：授權矩陣（匿名、管理、正確或錯誤 OBS token、過期、撤銷、control 簽發）、投影白名單、揭曉與冪等重送、new-round、rotate、YAML 與 SQLite 重啟後保留。
-- Hub（SignalR client 走 TestServer）：加入即收 snapshot、無效 token 被拒、事件 revision 遞增、重連取得目前狀態、rotate 推 null。
+- API 另測：舊一輪抽獎的舞台更新晚於 new-round 或 rotate 加倒數時不寫不播（YAML、SQLite）、未變更時不寫檔、最多 10 筆且新到舊、SQLite import-yaml 遞增 revision。
+- Hub（SignalR client 走 TestServer）：加入即收 snapshot、無效 token 被拒、事件 revision 遞增、重連取得目前狀態、rotate 推 null（含管理請求在提交後取消）、撤銷後下一筆更新不送達。
 - E2E：Playwright 對真實 API 跑授權與揭曉流程；後續 ticket 加 overlay 視覺與管理頁還原。
 - 原生 OBS 為人工待驗收（#269）。
 

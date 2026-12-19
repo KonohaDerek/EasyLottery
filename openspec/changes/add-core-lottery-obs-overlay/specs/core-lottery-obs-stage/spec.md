@@ -30,6 +30,10 @@
 - **WHEN** 管理者開新一輪
 - **THEN** 投影不再包含先前的結果，之後保存的紀錄才會出現
 
+#### Scenario: 舊一輪的抽獎晚於新一輪更新舞台
+- **WHEN** 抽獎紀錄已保存，但在舞台更新前管理者已開新一輪或輪替舞台並開始倒數
+- **THEN** 舞台不因該紀錄變更，新一輪的倒數與 revision 不變，也不廣播
+
 ### Requirement: 核心抽獎 OBS 唯讀授權
 系統 SHALL 以既有 OBS session 機制簽發 `core-lottery` 類型 token，且此類型 MUST 只接受 `read` scope。OBS token MUST NOT 通過任何管理寫入端點（抽獎保存、舞台寫入、設定）。過期、撤銷、錯誤類型或錯誤舞台的 token MUST NOT 讀取舞台。
 
@@ -47,7 +51,7 @@
 
 #### Scenario: 輪替舞台
 - **WHEN** 管理者輪替舞台識別
-- **THEN** 舊舞台識別的讀取回 404，開著的舊 overlay 收到空狀態
+- **THEN** 舊舞台識別的讀取回 404，開著的舊 overlay 收到空狀態；管理請求在輪替提交後取消時亦同
 
 ### Requirement: 最小化 OBS 投影
 OBS 讀取回應與即時事件 SHALL 只包含舞台識別、revision、人數、籤數、目前獎項、倒數截止、伺服器時間，以及本輪最多 10 筆結果的 drawId、得獎者顯示名稱、獎項與揭曉時間。系統 MUST NOT 回傳 participantId、外部帳號、互動來源、完整名單、規則快照、名單鎖定 hash 或任何 token。
@@ -57,7 +61,7 @@ OBS 讀取回應與即時事件 SHALL 只包含舞台識別、revision、人數�
 - **THEN** 回應只含上述白名單欄位
 
 ### Requirement: 即時事件與重連
-系統 SHALL 提供 SignalR hub，讓有效 read token 加入舞台 group，加入時立即收到目前 snapshot，之後每次變更收到含 revision 的 snapshot。token 到期時系統 MUST 中止該連線；重連 MUST 重新驗證 token 並回送目前 snapshot。
+系統 SHALL 提供 SignalR hub，讓有效 read token 加入舞台 group，加入時立即收到目前 snapshot，之後每次變更收到含 revision 的 snapshot。token 到期時系統 MUST 中止該連線；token 撤銷時系統 MUST 在撤銷回應前停止推送給以該 token 加入的連線；重連 MUST 重新驗證 token 並回送目前 snapshot。
 
 #### Scenario: 加入舞台
 - **WHEN** overlay 以有效 read token 加入舞台
@@ -66,6 +70,10 @@ OBS 讀取回應與即時事件 SHALL 只包含舞台識別、revision、人數�
 #### Scenario: 無效 token 加入
 - **WHEN** overlay 以無效或不符的 token 加入
 - **THEN** hub 拒絕加入，overlay 收不到舞台資料
+
+#### Scenario: 撤銷已連線的 token
+- **WHEN** 管理者撤銷 overlay 已用來加入的 token，撤銷回應後舞台更新
+- **THEN** 該連線收不到這次更新並被中止
 
 #### Scenario: 重連
 - **WHEN** overlay 斷線後重新加入
