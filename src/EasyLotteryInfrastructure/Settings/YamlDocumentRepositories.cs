@@ -97,6 +97,16 @@ public abstract class YamlDocumentRepositoryBase<T> where T : class, IYamlVersio
         }
     }
 
+    /// <summary>Applies a change to a staged copy of this document that lives outside <see cref="StoragePath"/>.</summary>
+    internal async Task RewriteFileAsync(string path, Action<T> change, CancellationToken cancellationToken)
+    {
+        var document = _deserializer.Deserialize<T>(await File.ReadAllTextAsync(path, cancellationToken))
+            ?? throw new InvalidDataException("YAML 文件沒有內容。");
+        document = YamlDocumentMigrations.Apply(document, out _);
+        change(document);
+        await File.WriteAllTextAsync(path, _serializer.Serialize(document), cancellationToken);
+    }
+
     public IReadOnlyList<StorageBackupInfo> ListBackups()
     {
         var directory = Path.GetDirectoryName(StoragePath) ?? ".";
@@ -219,6 +229,7 @@ public sealed class YamlSettingsDocumentRepository : YamlDocumentRepositoryBase<
     private static bool HasResultData(ActivityResultsYamlDocument document) =>
         document.ActivityResults is { Count: > 0 } ||
         document.CoreLotteryDrawRecords is { Count: > 0 } ||
+        document.ChatAnnouncementAttempts is { Count: > 0 } ||
         document.DonateLotteryDrawRecords is { Count: > 0 } ||
         document.ProcessedDonatePaymentIds is { Count: > 0 };
 

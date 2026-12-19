@@ -255,6 +255,27 @@ public sealed class SettingsFileStoreTests
     }
 
     [TestMethod]
+    public async Task ReadAsync_ReadsResultsWithoutChatAnnouncementAttemptsAsEmptyList()
+    {
+        var directory = CreateTempDirectory();
+        try
+        {
+            var resultsPath = CreateStore(directory).ActivityResultsPath;
+            await File.WriteAllTextAsync(resultsPath, Serialize(new ActivityResultsYamlDocument { ChatAnnouncementAttempts = null! }));
+
+            var document = await CreateStore(directory).ReadAsync(CancellationToken.None);
+
+            Assert.IsNotNull(document.ChatAnnouncementAttempts);
+            Assert.AreEqual(0, document.ChatAnnouncementAttempts.Count);
+            Assert.IsNotNull(Deserialize<ActivityResultsYamlDocument>(await File.ReadAllTextAsync(resultsPath)).ChatAnnouncementAttempts);
+        }
+        finally
+        {
+            DeleteTempDirectory(directory);
+        }
+    }
+
+    [TestMethod]
     public async Task ReadAsync_QuarantinesCorruptYamlInsteadOfReturningDefaults()
     {
         var directory = CreateTempDirectory();

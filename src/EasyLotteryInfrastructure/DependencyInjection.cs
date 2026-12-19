@@ -81,6 +81,7 @@ public static class DependencyInjection
         services.AddSingleton<IActivitiesYamlDocumentRepository>(sp => sp.GetRequiredService<YamlActivitiesDocumentRepository>());
         services.AddSingleton<YamlActivityResultsDocumentRepository>();
         services.AddSingleton<CoreLotteryDrawHistoryRepository>();
+        services.AddSingleton<ChatAnnouncementAttemptRepository>();
         services.AddSingleton<IActivityResultsYamlDocumentRepository>(sp => sp.GetRequiredService<YamlActivityResultsDocumentRepository>());
         services.AddSingleton<YamlInteractionsDocumentRepository>();
         services.AddSingleton<SqliteInteractionsDocumentRepository>();

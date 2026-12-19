@@ -29,6 +29,9 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
 
     public string ActivityResultsPath { get; }
 
+    /// <summary>Test seam awaited at each <see cref="SettingsRestoreSteps"/> step while the storage gate is held.</summary>
+    internal Func<string, Task>? RestoreCheckpoint { get; set; }
+
     public SettingsFileStore(
         IConfiguration configuration,
         ConfigSecretRedactor secrets,
@@ -87,6 +90,8 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
         var document = string.IsNullOrWhiteSpace(mergedYaml)
             ? new EasyLotteryConfigDocument()
             : _deserializer.Deserialize<EasyLotteryConfigDocument>(mergedYaml) ?? new EasyLotteryConfigDocument();
+        // Same as SQLite: the raw config editor cannot drop or rewrite chat announcement attempts.
+        document.ChatAnnouncementAttempts = currentDocument.ChatAnnouncementAttempts;
         await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 
@@ -114,8 +119,9 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
             throw new FileNotFoundException("找不到指定的設定備份。", id);
 
         await using var gate = await AcquireAllAsync(cancellationToken);
-        RecoverPendingTransactionUnsafe();
-        CreateBackupSetUnsafe();
+        await RecoverPendingTransactionUnsafeAsync(cancellationToken);
+        var currentAttempts = (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts;
+        await CheckpointAsync(SettingsRestoreSteps.AttemptsRead);
         var sources = new[]
         {
             (Source: Path.Combine(backupDirectory, Path.GetFileName(ConfigPath)), Target: ConfigPath),
@@ -135,10 +141,24 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
                 temporaryFiles.Add((temp, item.Target));
             }
 
+            // A restore rolls settings back, never announcement delivery: an attempt sent after the backup must stay.
+            await _resultsRepository.RewriteFileAsync(
+                temporaryFiles.Single(item => item.Target == ActivityResultsPath).Temp,
+                restored => restored.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(currentAttempts, restored.ChatAnnouncementAttempts),
+                cancellationToken);
+            await CheckpointAsync(SettingsRestoreSteps.Staged);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // From here on the restore completes even if the caller goes away. If the moves stop half way, the
+            // marker makes the next read roll back to the pre-restore set instead of using mixed versions.
+            var rollbackId = CreateBackupSetUnsafe();
+            if (rollbackId is not null)
+                await File.WriteAllTextAsync(_pendingTransactionPath, rollbackId, CancellationToken.None);
             foreach (var item in temporaryFiles)
                 File.Move(item.Temp, item.Target, overwrite: true);
-
-            await ReadMergedDocumentUnsafeAsync(cancellationToken);
+            File.Delete(_pendingTransactionPath);
+            await CheckpointAsync(SettingsRestoreSteps.Replaced);
+            await ReadMergedDocumentUnsafeAsync(CancellationToken.None);
         }
         finally
         {
@@ -162,7 +182,11 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
 
     public async Task SaveAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken = default)
     {
-        await SaveSplitDocumentsAsync(document, cancellationToken);
+        await using var gate = await AcquireAllAsync(cancellationToken);
+        // Only ChatAnnouncementAttemptRepository changes attempts; a caller's stale full snapshot adds new keys at most.
+        document.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(
+            (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts, document.ChatAnnouncementAttempts);
+        await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 
     private async Task<T> UpdateAsyncInternal<T>(Func<EasyLotteryConfigDocument, T> update, CancellationToken cancellationToken)
@@ -182,17 +206,11 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
 
     private async Task<EasyLotteryConfigDocument> ReadMergedDocumentUnsafeAsync(CancellationToken cancellationToken)
     {
-        RecoverPendingTransactionUnsafe();
+        await RecoverPendingTransactionUnsafeAsync(cancellationToken);
         var settings = await _settingsRepository.ReadUnsafeAsync(cancellationToken);
         var activities = await _activitiesRepository.ReadUnsafeAsync(cancellationToken);
         var results = await _resultsRepository.ReadUnsafeAsync(cancellationToken);
         return YamlRepositoryMapper.Merge(settings, activities, results);
-    }
-
-    private async Task SaveSplitDocumentsAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken)
-    {
-        await using var gate = await AcquireAllAsync(cancellationToken);
-        await SaveSplitDocumentsUnsafeAsync(document, cancellationToken);
     }
 
     private async Task SaveSplitDocumentsUnsafeAsync(EasyLotteryConfigDocument document, CancellationToken cancellationToken)
@@ -253,7 +271,7 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
         return id;
     }
 
-    private void RecoverPendingTransactionUnsafe()
+    private async Task RecoverPendingTransactionUnsafeAsync(CancellationToken cancellationToken)
     {
         if (!File.Exists(_pendingTransactionPath)) return;
         var id = File.ReadAllText(_pendingTransactionPath).Trim();
@@ -270,14 +288,34 @@ public sealed class SettingsFileStore : IEasyLotteryConfigRepository, IEasyLotte
         if (sources.Any(item => !File.Exists(item.Source)))
             throw new YamlStorageException("找不到設定交易的完整備份，已停止讀取以避免使用混合版本。", backupDirectory);
 
+        // Attempts are written straight to the results file, possibly after the marker; they never roll back with settings.
+        List<ChatAnnouncementAttempt> currentAttempts;
+        try
+        {
+            currentAttempts = (await _resultsRepository.ReadUnsafeAsync(cancellationToken)).ChatAnnouncementAttempts;
+        }
+        catch (YamlStorageException)
+        {
+            currentAttempts = [];
+        }
+
         foreach (var item in sources)
         {
             var temporaryPath = $"{item.Target}.{Guid.NewGuid():N}.recovery.tmp";
             File.Copy(item.Source, temporaryPath, overwrite: false);
-            try { File.Move(temporaryPath, item.Target, overwrite: true); }
+            try
+            {
+                if (item.Target == ActivityResultsPath)
+                    await _resultsRepository.RewriteFileAsync(temporaryPath,
+                        recovered => recovered.ChatAnnouncementAttempts = ChatAnnouncementAttemptHistory.Merge(currentAttempts, recovered.ChatAnnouncementAttempts),
+                        cancellationToken);
+                File.Move(temporaryPath, item.Target, overwrite: true);
+            }
             finally { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); }
         }
 
         File.Delete(_pendingTransactionPath);
     }
+
+    private Task CheckpointAsync(string step) => RestoreCheckpoint?.Invoke(step) ?? Task.CompletedTask;
 }

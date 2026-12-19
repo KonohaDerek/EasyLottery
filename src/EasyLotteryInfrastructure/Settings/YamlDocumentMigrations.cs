@@ -8,9 +8,11 @@ internal static class YamlDocumentMigrations
         where T : class, IYamlVersionedDocument
     {
         changed = false;
-        if (document is ActivityResultsYamlDocument currentResults && currentResults.CoreLotteryDrawRecords is null)
+        if (document is ActivityResultsYamlDocument currentResults
+            && (currentResults.CoreLotteryDrawRecords is null || currentResults.ChatAnnouncementAttempts is null))
         {
-            currentResults.CoreLotteryDrawRecords = [];
+            currentResults.CoreLotteryDrawRecords ??= [];
+            currentResults.ChatAnnouncementAttempts ??= [];
             changed = true;
         }
         if (document.ConfigVersion > YamlDocumentSchema.CurrentVersion)
@@ -54,6 +56,7 @@ internal static class YamlDocumentMigrations
         {
             results.ActivityResults ??= [];
             results.CoreLotteryDrawRecords ??= [];
+            results.ChatAnnouncementAttempts ??= [];
             results.DonateLotteryDrawRecords ??= [];
             results.ProcessedDonatePaymentIds ??= [];
         }

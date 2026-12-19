@@ -7,7 +7,7 @@ public static class YamlRepositoryMapper
     public static (SettingsYamlDocument Settings, ActivitiesYamlDocument Activities, ActivityResultsYamlDocument Results) Split(EasyLotteryConfigDocument source) =>
         (new SettingsYamlDocument { ConfigVersion = source.ConfigVersion, SystemSettings = source.SystemSettings, IdSequence = source.IdSequence, DrawingRulePresets = source.DrawingRulePresets, DrawingRules = source.DrawingRules, VisualStyle = source.VisualStyle, ObsLayout = source.ObsLayout, SoundCue = source.SoundCue, OvertimeOverlay = source.OvertimeOverlay, AuditRecords = source.AuditRecords },
          new ActivitiesYamlDocument { ConfigVersion = source.ConfigVersion, PokeTemplates = source.PokeTemplates, RouletteTemplates = source.RouletteTemplates, DonateLotteryActivities = source.DonateLotteryActivities },
-         new ActivityResultsYamlDocument { ConfigVersion = source.ConfigVersion, ActivityResults = source.ActivityResults, CoreLotteryDrawRecords = source.CoreLotteryDrawRecords, DonateLotteryDrawRecords = source.DonateLotteryDrawRecords, ProcessedDonatePaymentIds = source.ProcessedDonatePaymentIds });
+         new ActivityResultsYamlDocument { ConfigVersion = source.ConfigVersion, ActivityResults = source.ActivityResults, CoreLotteryDrawRecords = source.CoreLotteryDrawRecords, ChatAnnouncementAttempts = source.ChatAnnouncementAttempts, DonateLotteryDrawRecords = source.DonateLotteryDrawRecords, ProcessedDonatePaymentIds = source.ProcessedDonatePaymentIds });
 
     public static EasyLotteryConfigDocument Merge(SettingsYamlDocument settings, ActivitiesYamlDocument activities, ActivityResultsYamlDocument results) => new()
     {
@@ -26,6 +26,7 @@ public static class YamlRepositoryMapper
         DonateLotteryActivities = activities.DonateLotteryActivities,
         ActivityResults = results.ActivityResults,
         CoreLotteryDrawRecords = results.CoreLotteryDrawRecords,
+        ChatAnnouncementAttempts = results.ChatAnnouncementAttempts,
         DonateLotteryDrawRecords = results.DonateLotteryDrawRecords,
         ProcessedDonatePaymentIds = results.ProcessedDonatePaymentIds
     };

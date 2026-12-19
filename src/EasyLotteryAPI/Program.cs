@@ -7,6 +7,7 @@ using EasyLotteryApi.Activities.Donate;
 using EasyLotteryApi.Activities.Donate.Endpoints;
 using EasyLotteryApi.Activities.PokeBox.Endpoints;
 using EasyLotteryApi.Activities.ActivityResults.Endpoints;
+using EasyLotteryApi.Activities.LotteryDraws.ChatAnnouncements;
 using EasyLotteryApi.Activities.LotteryDraws.Endpoints;
 using EasyLotteryApi.Activities.Roulette.Endpoints;
 using EasyLotteryApi.Passkey;
@@ -95,6 +96,10 @@ builder.Services.AddSingleton<InteractionStateBroadcaster>();
 builder.Services.AddSingleton<IPlatformConnector, YouTubeChatConnector>();
 builder.Services.AddSingleton<IPlatformConnector, TwitchChatConnector>();
 builder.Services.AddSingleton<IPlatformConnector, DiscordChatConnector>();
+// No real chat platform can send yet; the in-process mock exists only for Development test runs.
+if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Testing:EnableMockChatAnnouncementAdapter"))
+    builder.Services.AddSingleton<IChatAnnouncementAdapter, MockChatAnnouncementAdapter>();
+builder.Services.AddSingleton<ChatAnnouncementService>();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient<CardHubClient>(client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
@@ -209,6 +214,7 @@ app.MapPokeTemplateEndpoints();
 app.MapRouletteTemplateEndpoints();
 app.MapActivityResultEndpoints();
 app.MapCoreLotteryDrawEndpoints();
+app.MapChatAnnouncementEndpoints();
 app.MapLotteryYouTubeEndpoints();
 app.MapObsAssetEndpoints();
 app.MapStorageEndpoints();
