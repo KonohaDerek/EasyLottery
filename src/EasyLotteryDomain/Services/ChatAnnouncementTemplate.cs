@@ -8,10 +8,14 @@ namespace EasyLotteryDomain.Services;
 
 public sealed record ChatAnnouncementPlatformLimit(string Platform, int MaxLength, bool AllowsLineBreaks);
 
-/// <summary>A template or rendered-text problem. Token is only ever the offending variable name, never a private value.</summary>
+/// <summary>A template or rendered-text problem. Token is only ever the offending variable name, and is left out when that name holds a private value.</summary>
 public sealed record ChatAnnouncementTemplateError(string Code, string? Token = null);
 
-public sealed record ChatAnnouncementRendering(string Text, string TemplateVersion, IReadOnlyList<ChatAnnouncementTemplateError> Errors);
+public sealed record ChatAnnouncementRendering(string Text, string TemplateVersion, IReadOnlyList<ChatAnnouncementTemplateError> Errors)
+{
+    /// <summary>The text holds a participant's private identity or a credential, so it must not be shown back.</summary>
+    public bool HasSensitiveContent => Errors.Any(error => error.Code is "private_identity" or "credential");
+}
 
 /// <summary>Renders host templates against a saved core draw with a fixed variable whitelist and per-platform limits.</summary>
 public static partial class ChatAnnouncementTemplate
@@ -46,7 +50,14 @@ public static partial class ChatAnnouncementTemplate
     public static string IdempotencyKey(Guid drawId, string platform, string destinationId, string templateVersion) =>
         $"{drawId:D}:{platform}:{destinationId}:{templateVersion}";
 
-    /// <param name="secrets">Configured platform credentials that must never appear in the text.</param>
+    /// <summary>Binds a send to the exact announcement the host previewed: draw, destination, template version and text.</summary>
+    public static string PreviewDigest(Guid drawId, string platform, string destinationId, string templateVersion, string text)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', drawId.ToString("D"), platform, destinationId, templateVersion, text)));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    /// <param name="secrets">Configured credentials that must never appear in the text.</param>
     public static ChatAnnouncementRendering Render(
         string? template,
         CoreLotteryDrawRecord record,
@@ -60,6 +71,10 @@ public static partial class ChatAnnouncementTemplate
             ["prize"] = record.PrizeName,
             ["entryCount"] = record.RuleSnapshot.EligibleEntryCount.ToString(CultureInfo.InvariantCulture)
         };
+        var credentials = secrets.ToArray();
+        var identifiers = ExternalIdentifiers(record)
+            .Concat(EntryIdentifiers(record, values.Values).Where(id => id.Trim().Length >= MinimumIdentifyingLength))
+            .ToArray();
         var errors = new List<ChatAnnouncementTemplateError>();
         void Add(ChatAnnouncementTemplateError error)
         {
@@ -71,7 +86,8 @@ public static partial class ChatAnnouncementTemplate
             var name = match.Groups["name"].Value;
             if (!VariableName().IsMatch(name)) Add(new("malformed_placeholder"));
             else if (values.TryGetValue(name, out var value)) return value;
-            else Add(new("unknown_variable", name));
+            // A private value typed as a variable name must not come back in the error either.
+            else Add(ContainsAny(name, identifiers) || ContainsAny(name, credentials) ? new("unknown_variable") : new("unknown_variable", name));
             return match.Value;
         });
         var literal = Placeholder().Replace(normalized, "");
@@ -82,10 +98,8 @@ public static partial class ChatAnnouncementTemplate
         if (TextLength(text) > limit.MaxLength) Add(new("too_long"));
         if (!limit.AllowsLineBreaks && text.Contains('\n')) Add(new("line_break_not_allowed"));
         if (text.Any(character => char.IsControl(character) && character != '\n')) Add(new("control_character"));
-        if (EmailLike().IsMatch(text) || ContainsAny(text, ExternalIdentifiers(record))
-            || ContainsAny(text, EntryIdentifiers(record, values.Values).Where(id => id.Trim().Length >= MinimumIdentifyingLength)))
-            Add(new("private_identity"));
-        if (ContainsAny(text, secrets)) Add(new("credential"));
+        if (EmailLike().IsMatch(text) || ContainsAny(text, identifiers)) Add(new("private_identity"));
+        if (ContainsAny(text, credentials)) Add(new("credential"));
 
         return new ChatAnnouncementRendering(text, Version(normalized), errors);
     }

@@ -246,6 +246,40 @@ public sealed class ChatAnnouncementTemplateTests
                 Assert.AreEqual(allowed.Contains((from, to)), ChatAnnouncementStatus.CanTransition(from, to), $"{from} -> {to}");
     }
 
+    [TestMethod]
+    public void Render_UnknownVariableNamedAfterAPrivateValueIsReportedWithoutItsName()
+    {
+        var record = Record();
+        record.Participants[0].ExternalIdentity!.AccountId = "viewerAcct42";
+
+        var identity = ChatAnnouncementTemplate.Render("恭喜 {{viewerAcct42}}", record, YouTube, []);
+        var credential = ChatAnnouncementTemplate.Render("金鑰 {{syntheticKey9}}", Record(), YouTube, ["syntheticKey9"]);
+
+        CollectionAssert.Contains(identity.Errors.ToArray(), new ChatAnnouncementTemplateError("unknown_variable"));
+        CollectionAssert.Contains(identity.Errors.ToArray(), new ChatAnnouncementTemplateError("private_identity"));
+        CollectionAssert.Contains(credential.Errors.ToArray(), new ChatAnnouncementTemplateError("unknown_variable"));
+        CollectionAssert.Contains(credential.Errors.ToArray(), new ChatAnnouncementTemplateError("credential"));
+        Assert.IsFalse(identity.Errors.Concat(credential.Errors).Any(error => error.Token is not null));
+    }
+
+    [TestMethod]
+    public void PreviewDigest_ChangesWithAnyPartOfWhatTheHostConfirms()
+    {
+        var drawId = Guid.Parse("fd366ac8-0dae-4677-a3c6-515b5baf137b");
+        var digest = ChatAnnouncementTemplate.PreviewDigest(drawId, "Mock", "room", "v1", "恭喜 A");
+
+        Assert.AreEqual(digest, ChatAnnouncementTemplate.PreviewDigest(drawId, "Mock", "room", "v1", "恭喜 A"));
+        foreach (var other in new[]
+        {
+            ChatAnnouncementTemplate.PreviewDigest(Guid.NewGuid(), "Mock", "room", "v1", "恭喜 A"),
+            ChatAnnouncementTemplate.PreviewDigest(drawId, "YouTube", "room", "v1", "恭喜 A"),
+            ChatAnnouncementTemplate.PreviewDigest(drawId, "Mock", "room-2", "v1", "恭喜 A"),
+            ChatAnnouncementTemplate.PreviewDigest(drawId, "Mock", "room", "v2", "恭喜 A"),
+            ChatAnnouncementTemplate.PreviewDigest(drawId, "Mock", "room", "v1", "恭喜 B")
+        })
+            Assert.AreNotEqual(digest, other);
+    }
+
     private static CoreLotteryDrawRecord Record(string winner = "合成觀眾") => new()
     {
         DrawId = Guid.Parse("fd366ac8-0dae-4677-a3c6-515b5baf137b"),
