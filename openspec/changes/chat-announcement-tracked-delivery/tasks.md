@@ -4,7 +4,7 @@
 
 ## 2. Domain 與儲存
 
-- [ ] 2.1 新增 `ChatAnnouncementAttempt` 模型、狀態常數與 `ChatAnnouncementTemplate` 渲染／平台限制／外洩檢查純函式；Domain 單元測試（`dotnet test tests/EasyLotteryDomainTests`）。
+- [x] 2.1 新增 `ChatAnnouncementAttempt` 模型、狀態常數與 `ChatAnnouncementTemplate` 渲染／平台限制／外洩檢查純函式；Domain 單元測試（`dotnet test tests/EasyLotteryDomainTests`）。
 - [ ] 2.2 將 `ChatAnnouncementAttempts` 加入 YAML 結果文件、SQLite config document 與 mapper，舊文件讀成空清單。
 - [ ] 2.3 新增 `ChatAnnouncementAttemptRepository`（GetOrCreatePending、TryClaim、Complete、ListForDraw），YAML 與 SQLite 皆在序列化 mutation 內執行。
 
