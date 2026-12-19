@@ -37,7 +37,11 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 
 - 變數白名單：`{{winner}}`、`{{prize}}`、`{{entryCount}}`，值只取自伺服器讀出的 `CoreLotteryDrawRecord`。
 - 平台限制（以 Unicode 字元計，emoji 算 1）：YouTube 200／不可換行、Twitch 500／不可換行、Discord 2000／可換行、Mock 200／不可換行。
-- 拒絕：未知或格式錯誤的 `{{…}}`、空白結果、控制字元（Discord 允許 `\n`）、超長、email 形式字串、紀錄中的外部帳號 ID、互動來源 ID、籤 ID、群組 ID，以及已設定的平台 ApiKey／AccessToken。外部帳號 ID、互動來源 ID 與非空憑證不論長度、不論是否與得獎者或獎項重疊一律拒絕；只有籤 ID 與群組 ID 在少於 4 字或已包含在得獎者／獎項中時略過，避免手動籤號誤判。錯誤訊息不回顯私有值。
+- 拒絕：未知或格式錯誤的 `{{…}}`、空白結果、控制字元（Discord 允許 `\n`）、超長、email 形式字串、紀錄中的外部帳號 ID、互動來源 ID、籤 ID、群組 ID，以及系統讀取的所有憑證（設定檔 `YouTubeApi:ApiKey`、`Interactions:Twitch:ClientSecret`、`Security:AdminToken:SigningKey`；系統設定的 YouTube key、OpenAI key、SMTP 密碼、各金流 ApiKey／SecretKey／AccessToken；#304 平台連線 ApiKey／AccessToken；Card Hub client secret）。外部帳號 ID、互動來源 ID 與非空憑證不論長度、不論是否與得獎者或獎項重疊一律拒絕；只有籤 ID 與群組 ID 在少於 4 字或已包含在得獎者／獎項中時略過，避免手動籤號誤判。錯誤訊息不回顯私有值：名稱含私有值的未知變數不帶 `token`；有 `private_identity` 或 `credential` 錯誤的預覽不回傳 `text`。
+
+## 預覽綁定
+
+沒有錯誤的預覽回傳 `previewDigest` = SHA-256（`DrawId`、平台、目的地、模板版本、文字，以 `\n` 串接）的小寫 hex。送出帶回該值；伺服器在錯誤、既有 attempt 與阻擋檢查之後重新渲染比對，不符或缺少時回 409 `conflictReason: preview_stale`，不建立 attempt。client 只送平台、目的地、模板與摘要，得獎者、獎項與文字一律由伺服器讀出。UI 收到任何 409 conflict 後停用送出，直到重新預覽。
 
 ## 目的地與阻擋原因
 
@@ -50,7 +54,14 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 
 被阻擋時不建立 attempt、不呼叫外部服務。同 key 已有非 pending attempt 時直接回傳該 attempt；停在 pending 的 attempt 可由下一次送出接手，UI 也允許。
 
-完整文件寫入（legacy `IEasyLotteryConfigStore.SaveAsync`、YAML 原始設定編輯器）一律保留儲存中的 `ChatAnnouncementAttempts`，避免過期快照刪掉 attempt 而造成重送。YAML 匯入 SQLite（含重複匯入）與兩種 provider 的設定備份還原，都在同一個寫入內以 `ChatAnnouncementAttemptHistory.Merge` 依冪等鍵合併：儲存中的 attempt 原樣保留，匯入或備份只能補上新 key，不會刪除或倒退任何 attempt。SQLite 還原在複製檔案前後清空連線池，否則 pooled connection 會繼續讀寫被取代的舊檔。
+完整文件寫入（legacy `IEasyLotteryConfigStore.SaveAsync`、YAML 原始設定編輯器）一律保留儲存中的 `ChatAnnouncementAttempts`，避免過期快照刪掉 attempt 而造成重送。YAML 匯入 SQLite（含重複匯入）與兩種 provider 的設定備份還原，都以 `ChatAnnouncementAttemptHistory.Merge` 依冪等鍵合併：每個 key 保留狀態較前進的一份（pending < sending < unknown < succeeded／failed），相同時保留儲存中的那份，不會刪除、倒退或改變終態。
+
+設定備份還原先把目前的 attempt 合併進備份的暫存副本，再換入正式資料：
+
+- SQLite：`SqliteConfigStore` 的行程內寫入 gate 由 `SaveAsync`、`MutateSettingsAsync`（含所有 attempt 寫入）與還原共用。還原持有 gate，讀出目前 attempt、合併進暫存副本，再以 SQLite online backup API 寫入正式資料庫；SQLite 以單一交易套用，失敗即回復。正式資料庫沒有被換成新檔，pooled connection 不需清除。gate 只涵蓋本行程，多個行程共用同一資料庫不在支援範圍。
+- YAML：在既有 storage gate 內合併進暫存的結果檔，再寫入交易標記、移入三個檔案、刪除標記；中途失敗時下次讀取會回到還原前的備份組。
+- 換入前取消或失敗，正式資料不變；開始換入後改用 `CancellationToken.None`，client 中斷不影響完成。
+- YAML 交易標記復原（完整設定儲存中斷後的下一次讀取）把目前結果檔的 attempt 合併進復原的結果檔，因為 attempt 直接寫入結果檔，可能晚於標記。
 
 ## Adapter port
 
@@ -75,7 +86,7 @@ repository 的每個操作都在既有序列化 mutation 內（YAML：storage ga
 ## 測試策略
 
 - Domain（MSTest）：白名單、未知 token、平台長度／換行、控制字元、外洩檢查、TemplateVersion 穩定。
-- API（MSTest + WebApplicationFactory）：401／403、預覽不寫入、阻擋原因、404、並行 20 個送出只呼叫 adapter 一次、Rejected → failed、逾時 → unknown、reconcile、重整查詢、抽獎紀錄位元不變、YAML 與 SQLite。
+- API（MSTest + WebApplicationFactory）：401／403、預覽不寫入、阻擋原因、404、並行 20 個送出只呼叫 adapter 一次、Rejected → failed、逾時 → unknown、reconcile（可調時鐘）、重整查詢、抽獎紀錄位元不變、YAML 與 SQLite；還原以 checkpoint hook 驗證並行送出、取消與寫入失敗；`preview_stale`；各憑證來源；敏感內容不回顯。
 - Vitest：狀態／阻擋原因標籤與送出可用性 helper。
 - Playwright（mocked routes）：預覽／取消不送、阻擋、送出、雙擊單一請求、重整後狀態。
 - 真實 app：Development API + mock adapter 手動操作並記錄。
